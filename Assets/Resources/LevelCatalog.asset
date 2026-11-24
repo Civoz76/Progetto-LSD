@@ -1,0 +1,85 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 25be6863681a4547845d52f5b5f845aa, type: 3}
+  m_Name: LevelCatalog
+  m_EditorClassIdentifier: 
+  levels:
+  - scene: {fileID: 102900000, guid: 708526372e7804f5bb9a5c0ff5ca4e68, type: 3}
+    scenePath: Assets/Scenes/Floor100.unity
+    enabled: 1
+    displayName: Floor 100
+    description: Service wing
+  - scene: {fileID: 102900000, guid: c08d81c1dd397a14db0b151386e43354, type: 3}
+    scenePath: Assets/Scenes/Generated/Floor99.unity
+    enabled: 1
+    displayName: Floor 99
+    description: Test floor
+  - scene: {fileID: 102900000, guid: 1e353e89b6783ad4c9c448a1787c2345, type: 3}
+    scenePath: Assets/Scenes/Generated/Floor98.unity
+    enabled: 1
+    displayName: Floor 98
+    description: Test floor
+  - scene: {fileID: 102900000, guid: 50d40516212a500469db4761bff2322c, type: 3}
+    scenePath: Assets/Scenes/Generated/Floor97.unity
+    enabled: 1
+    displayName: Floor 97
+    description: Test floor
+  - scene: {fileID: 102900000, guid: 5099f52a8ed7cfa42be7875923c72338, type: 3}
+    scenePath: Assets/Scenes/Generated/Floor96.unity
+    enabled: 1
+    displayName: Floor 96
+    description: Test floor
+  - scene: {fileID: 102900000, guid: 1ac8922b06899b84c86619aef143473b, type: 3}
+    scenePath: Assets/Scenes/Generated/Floor95.unity
+    enabled: 1
+    displayName: Floor 95
+    description: Test floor
+  - scene: {fileID: 102900000, guid: f6aabde3b474cb64ebb9b0c3aa3dec8e, type: 3}
+    scenePath: Assets/Scenes/Generated/Floor94.unity
+    enabled: 1
+    displayName: Floor 94
+    description: Test floor
+  - scene: {fileID: 102900000, guid: 32e2676e4312dd44383b891fe818b0f2, type: 3}
+    scenePath: Assets/Scenes/Generated/Floor93.unity
+    enabled: 1
+    displayName: Floor 93
+    description: Test floor
+  - scene: {fileID: 102900000, guid: 76972405faa18dd4f844dabaaeccc357, type: 3}
+    scenePath: Assets/Scenes/Generated/Floor92.unity
+    enabled: 1
+    displayName: Floor 92
+    description: Test floor
+  - scene: {fileID: 102900000, guid: cdfdb9db40cb328498d319084d5c7a48, type: 3}
+    scenePath: Assets/Scenes/Generated/Floor91.unity
+    enabled: 1
+    displayName: Floor 91
+    description: Test floor
+  - scene: {fileID: 102900000, guid: 21bd711b3f1d96e45b657b04216e259a, type: 3}
+    scenePath: Assets/Scenes/Generated/TestFloor_1001.unity
+    enabled: 1
+    displayName: TestFloor 1001
+    description: Test floor
+  - scene: {fileID: 102900000, guid: abfdd40ae72127548ad396c84de678c6, type: 3}
+    scenePath: Assets/Scenes/Generated/TestFloor_1001 1.unity
+    enabled: 1
+    displayName: TestFloor 1001 1
+    description: Test floor
+  - scene: {fileID: 102900000, guid: 7211b4123f2e97d43b7e05417c89f2d5, type: 3}
+    scenePath: Assets/Scenes/Generated/TestFloor_1002.unity
+    enabled: 1
+    displayName: TestFloor 1002
+    description: Test floor
+  - scene: {fileID: 102900000, guid: 67e406e096baac64ba970c9dc0067abd, type: 3}
+    scenePath: Assets/Scenes/Generated/Custom TestFloor_20559.unity
+    enabled: 1
+    displayName: TestFloor 20559
+    description: Test floor
