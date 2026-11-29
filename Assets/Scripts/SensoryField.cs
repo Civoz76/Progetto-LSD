@@ -5,12 +5,13 @@ namespace ProjectLSD
     public sealed class SensoryField : MonoBehaviour
     {
         public PlayerController player;
-        public CreatureController creature;
         public SessionController session;
         public AudioSource impacts;
         public AudioClip impactClip;
         public AudioSource footsteps;
         public AudioClip footstepClip;
+        public AudioClip playerStepClip;
+        [Range(0, 1)] public float playerStepVolume = .5f;
         public AudioClip screamClip;
         [Range(0, 2)] public float screamVolume = 1.4f;
         Vector4 lastScream = new Vector4(0, 0, -100, 0);
@@ -29,12 +30,17 @@ namespace ProjectLSD
         static readonly int Echoes = Shader.PropertyToID("_Echoes");
         void Awake()
         {
+            // Scent renderers live outside the creature object. Inactive creatures
+            // never run Start, so their authored marks must also be cleared here.
+            foreach (var agent in FindObjectsByType<CreatureController>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                agent.ClearScent();
             sight = new Texture2D(RayCount, 1, TextureFormat.RGBA32, false, true);
             sight.wrapMode = TextureWrapMode.Repeat; sight.filterMode = FilterMode.Point;
             Shader.SetGlobalTexture("_SightMap", sight);
             if (impactClip) impactClip.LoadAudioData();
             if (screamClip) screamClip.LoadAudioData();
             if (footstepClip) footstepClip.LoadAudioData();
+            if (playerStepClip) playerStepClip.LoadAudioData();
             for (int i = 0; i < Count; i++) echoes[i] = creatureEchoes[i] = new Vector4(0, 0, -100, 0);
         }
         public void Pulse(Vector2 position, float revealRadius, float audibleRadius, float volume, bool revealCreature = false)
@@ -42,12 +48,43 @@ namespace ProjectLSD
             echoes[cursor] = new Vector4(position.x, position.y, Time.time, revealRadius);
             creatureEchoes[cursor] = revealCreature ? echoes[cursor] : new Vector4(0, 0, -100, 0);
             cursor = (cursor + 1) % Count;
-            if (audibleRadius > 0) creature.Hear(position, audibleRadius);
+            if (audibleRadius > 0)
+                foreach (var listener in CreatureController.Active) listener.Hear(position, audibleRadius);
             if (impactClip && impactClip.loadState == AudioDataLoadState.Loaded && volume > .2f)
             {
                 impacts.panStereo = Mathf.Clamp((position.x - player.transform.position.x) / 12, -.8f, .8f);
                 impacts.PlayOneShot(impactClip, volume * Mathf.Clamp01(1 - Vector2.Distance(position, player.transform.position) / 22));
             }
+        }
+        public void PlayerFootstep(Vector2 position)
+        {
+            Pulse(position, 1.8f, 2.2f, 0);
+            if (footsteps && playerStepClip && playerStepClip.loadState == AudioDataLoadState.Loaded)
+            {
+                footsteps.panStereo = 0;
+                footsteps.PlayOneShot(playerStepClip, playerStepVolume);
+            }
+        }
+        public bool Perceives(Vector2 position)
+        {
+            Vector2 delta = position - (Vector2)player.transform.position;
+            float distance = delta.magnitude;
+            if (player.Sense == 2 && distance < 10) return true;
+            // Audible screams count in every sense, even when the creature is out of sight.
+            if (Time.time - lastScream.z < .6f && lastScream.w > .05f &&
+                Vector2.Distance(position, lastScream) < 2) return true;
+            if (player.Sense == 1)
+                foreach (var pulse in creatureEchoes)
+                {
+                    float age = Time.time - pulse.z;
+                    float radius = Vector2.Distance(position, pulse);
+                    if (age >= 0 && age < echoFadeSeconds && radius < pulse.w && radius <= age * 13) return true;
+                }
+            if (player.Sense != 0 && !SessionController.LayeredSenses) return false;
+            if (player.LightOn && distance < player.lightRange &&
+                Vector2.Dot(player.Aim, delta.normalized) > Mathf.Cos(player.lightHalfAngle * Mathf.Deg2Rad) &&
+                !Physics2D.Linecast(player.transform.position, position, walls)) return true;
+            return WindowLight.Illuminates(position);
         }
         public void CreatureFootstep(Vector2 position, float hearingRadius)
         {
@@ -55,6 +92,8 @@ namespace ProjectLSD
         }
         public void CreatureScream(Vector2 position, float hearingRadius)
         {
+            if (Vector2.Distance(position, player.transform.position) < hearingRadius && session.cameraShake)
+                session.cameraShake.PlayFirstScream();
             PlayCreatureSound(position, hearingRadius, screamClip, ref lastScream, screamVolume);
         }
         public void CreatureChaseVoice(Vector2 position, float hearingRadius, float revealRadius)
@@ -85,6 +124,7 @@ namespace ProjectLSD
         }
         void LateUpdate()
         {
+            WindowLight.UpdateShader();
             Shader.SetGlobalVector(ScreamMark, lastScream);
             Shader.SetGlobalVector(StepMark, lastFootstep);
             Shader.SetGlobalFloat("_Running", 1);
@@ -103,12 +143,14 @@ namespace ProjectLSD
                 float angle = (i + .5f) / RayCount * Mathf.PI * 2;
                 RaycastHit2D hit = Physics2D.Raycast(player.transform.position, new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)), 16, walls);
                 float distance = hit.collider ? hit.distance : 16;
-                rayPixels[i] = new Color(distance / 16, 0, 0, 1);
+                int surfaceId = LitObstacleSurface.HitId(hit.collider);
+                rayPixels[i] = new Color(distance / 16, (surfaceId >> 8) / 255f, (surfaceId & 255) / 255f, 1);
             }
             sight.SetPixels(rayPixels); sight.Apply(false, false);
         }
         void OnDisable()
         {
+            WindowLight.ReleaseShader();
             Shader.SetGlobalFloat("_Running", 0);
             if (sight) Destroy(sight);
         }

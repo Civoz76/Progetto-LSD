@@ -5,11 +5,35 @@ namespace ProjectLSD
 {
     public sealed class CreatureController : MonoBehaviour
     {
+        internal static readonly List<CreatureController> Active = new List<CreatureController>();
+        void OnEnable() { if (!Active.Contains(this)) Active.Add(this); }
+        void OnDisable()
+        {
+            Active.Remove(this);
+            ClearScent();
+        }
+        public void ClearScent()
+        {
+            if (scentTrail != null) foreach (var mark in scentTrail) if (mark) mark.enabled = false;
+            if (scentBorn != null)
+                for (int i = 0; i < scentBorn.Length; i++) scentBorn[i] = float.NegativeInfinity;
+            scentIndex = 0;
+            nextScent = 0;
+        }
+        public bool IsChasing => isActiveAndEnabled && session && session.Playing && !distractedByVial && Time.time < chaseUntil;
         public SessionController session;
         public PlayerController player;
         public SensoryField senses;
         public Transform[] patrol;
         public Renderer[] scentTrail;
+        [Header("Scent particle trail")]
+        [Min(.05f)] public float scentTrailWidth = .65f;
+        [Range(0, 1)] public float scentTrailDispersion = .45f;
+        [Min(0), Tooltip("Outward spray speed in world units per second.")]
+        public float scentSpraySpeed = .8f;
+        [Min(.1f), Tooltip("Emission width relative to the monster's mesh width.")]
+        public float scentEmissionWidthMultiplier = 1f;
+        float scentEmissionWidth;
         [Header("Tuning")]
         public float patrolSpeed = 1.05f;
         public float investigateSpeed = 1.65f;
@@ -35,8 +59,9 @@ namespace ProjectLSD
         public float touchDistance = .62f;
         public LayerMask walls = 256;
         [Header("Navigation bounds — match the authored floor")]
-        public Vector2 gridMin = new Vector2(-12, -7);
-        public int width = 25, height = 15;
+        public Transform navigationOrigin;
+        public Vector2 gridMin = FloorLayout.GridMin;
+        public int width = FloorLayout.GridWidth, height = FloorLayout.GridHeight;
         bool[] walkable;
         int[] previous, queue;
         readonly List<Vector2> path = new List<Vector2>();
@@ -60,7 +85,7 @@ namespace ProjectLSD
         [Min(.1f), Tooltip("Maximum time spent approaching a detected vial before its scent fades.")]
         public float vialApproachSeconds = 5f;
         float vialApproachDeadline;
-        bool distractedByVial;
+        bool distractedByVial, ignoredVial;
         float vialReleaseTime = -1;
         bool followingTrail;
         Vector2 lastTrailPosition;
@@ -72,6 +97,11 @@ namespace ProjectLSD
         }
         void Start()
         {
+            var mesh = GetComponent<MeshFilter>();
+            scentEmissionWidth = mesh && mesh.sharedMesh
+                ? mesh.sharedMesh.bounds.size.x * Mathf.Abs(transform.lossyScale.x) * scentEmissionWidthMultiplier
+                : scentTrailWidth;
+            scentEmissionWidth = Mathf.Max(.05f, scentEmissionWidth);
             block = new MaterialPropertyBlock(); scentBorn = new float[scentTrail.Length];
             for (int i = 0; i < scentTrail.Length; i++) { scentBorn[i] = -100; scentTrail[i].enabled = false; }
             walkable = new bool[width * height]; previous = new int[walkable.Length]; queue = new int[walkable.Length];
@@ -100,7 +130,11 @@ namespace ProjectLSD
             bool detectsPlayer = smellsPlayer || (clear && inBeam);
             bool lured = FollowVial(here, detectsPlayer || Time.time < chaseUntil);
             float speed = lured ? (vialReleaseTime >= 0 ? 0 : investigateSpeed) : ChooseTarget(here, detectsPlayer);
-            if (!lured && Time.time >= nextPath) { FindPath(here, target); nextPath = Time.time + .4f; }
+            if (!lured && Time.time >= nextPath)
+            {
+                FindPath(here, target, Time.time < chaseUntil);
+                nextPath = Time.time + .4f;
+            }
             Vector2 next = pathFound ? pathDestination : here;
             if (pathIndex < path.Count)
             {
@@ -111,6 +145,9 @@ namespace ProjectLSD
             Vector2 delta = Vector2.ClampMagnitude(next - here, speed * Time.fixedDeltaTime);
             Vector2 moved = Motion.Move(here, delta, .34f, obstacles);
             transform.position = new Vector3(moved.x, moved.y, transform.position.z);
+            Vector2 movement = moved - here;
+            if (movement.sqrMagnitude > .000001f)
+                transform.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(movement.y, movement.x) * Mathf.Rad2Deg - 90);
             UpdatePatrolProgress(moved, !lured && Time.time >= chaseUntil &&
                 Time.time > alertUntil && !followingTrail);
             UpdateBlockedScream(moved, !lured && Time.time < chaseUntil &&
@@ -122,23 +159,40 @@ namespace ProjectLSD
                 senses.CreatureChaseVoice(moved, chaseHearingRadius, chaseRevealRadius);
             }
             wasChasing = chasing;
-            if (Time.time > nextScent)
+            if (scentTrail.Length > 0 && movement.sqrMagnitude > .000001f && Time.time > nextScent)
             {
-                nextScent = Time.time + .55f;
-                scentTrail[scentIndex].transform.position = new Vector3(moved.x, moved.y, -.3f);
+                nextScent = Time.time + Mathf.Max(.05f, smellLifetime / scentTrail.Length);
+                var mark = scentTrail[scentIndex].transform;
+                mark.position = new Vector3(moved.x, moved.y, -.3f);
+                mark.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(movement.y, movement.x) * Mathf.Rad2Deg);
+                float size = scentEmissionWidth * 3;
+                var parentScale = mark.parent ? mark.parent.lossyScale : Vector3.one;
+                mark.localScale = new Vector3(size / Mathf.Max(.001f, Mathf.Abs(parentScale.x)),
+                    size / Mathf.Max(.001f, Mathf.Abs(parentScale.y)), 1);
                 scentBorn[scentIndex] = Time.time; scentIndex = (scentIndex + 1) % scentTrail.Length;
             }
             for (int i = 0; i < scentTrail.Length; i++)
             {
                 float freshness = 1 - (Time.time - scentBorn[i]) / smellLifetime;
                 scentTrail[i].enabled = freshness > 0;
-                block.SetFloat("_Freshness", Mathf.Clamp01(freshness)); scentTrail[i].SetPropertyBlock(block);
+                block.SetFloat("_Freshness", Mathf.Clamp01(freshness));
+                block.SetFloat("_ScentSeed", i * 7.13f);
+                block.SetFloat("_ScentDispersion", scentTrailDispersion);
+                block.SetFloat("_ScentAge", Mathf.Max(0, Time.time - scentBorn[i]));
+                block.SetFloat("_ScentSpeed", scentSpraySpeed / scentEmissionWidth);
+                scentTrail[i].SetPropertyBlock(block);
             }
-            if (!lured && distance < touchDistance && clear) session.Finish(false);
+            if (!lured && Vector2.Distance(moved, player.transform.position) < touchDistance &&
+                !Physics2D.Linecast(moved, player.transform.position, walls)) session.Finish(false);
         }
         bool FollowVial(Vector2 here, bool chasing)
         {
-            if (!player.VialPlaced) return false;
+            if (!player.VialPlaced)
+            {
+                distractedByVial = false; vialReleaseTime = -1;
+                return false;
+            }
+            if (ignoredVial) return false;
             Vector2 vial = player.vialMarker.transform.position;
             if (!distractedByVial)
             {
@@ -153,13 +207,16 @@ namespace ProjectLSD
             if (vialReleaseTime < 0)
             {
                 if (Vector2.Distance(here, vial) < .45f && ClearSegment(here, vial))
+                {
                     vialReleaseTime = Time.time + vialHoldSeconds;
+                    player.LimitVialLifetime(vialHoldSeconds);
+                }
                 else if (Time.time >= vialApproachDeadline || (Time.time >= nextPath && !PlanVialApproach(here, vial)))
                     return EndVialEffect();
                 return true;
             }
             if (Time.time < vialReleaseTime) return true;
-            return EndVialEffect();
+            return EndVialEffect(true);
         }
         bool PlanVialApproach(Vector2 here, Vector2 vial)
         {
@@ -168,9 +225,11 @@ namespace ProjectLSD
             // Other investigations accept the nearest walkable cell. The lure needs a route to the vial itself.
             return pathFound && pathDestination == vial && !Physics2D.OverlapCircle(vial, .34f, obstacles);
         }
-        bool EndVialEffect()
+        bool EndVialEffect(bool consumed = false)
         {
-            player.vialMarker.enabled = false;
+            // An unreachable lure is ignored by this creature, not removed for the others.
+            ignoredVial = true;
+            if (consumed || Active.TrueForAll(c => c.ignoredVial)) player.vialMarker.enabled = false;
             distractedByVial = false;
             vialReleaseTime = -1;
             nextPath = 0;
@@ -275,7 +334,11 @@ namespace ProjectLSD
             FindPath(here, target);
             nextPath = Time.time + .4f;
         }
-        Vector2 Position(int i) => gridMin + new Vector2(i % width, i / width);
+        Vector2 Position(int i)
+        {
+            Vector2 point = gridMin + new Vector2(i % width, i / width);
+            return navigationOrigin ? (Vector2)navigationOrigin.TransformPoint(point) : point;
+        }
         int Nearest(Vector2 p, bool requireClearSegment = false)
         {
             int best = -1; float score = float.MaxValue;
@@ -288,21 +351,69 @@ namespace ProjectLSD
             }
             return best;
         }
-        void FindPath(Vector2 from, Vector2 to)
+        void FindPath(Vector2 from, Vector2 to, bool approachPlayer = false)
         {
             path.Clear(); pathIndex = 0; pathFound = false;
+            // Chase to contact range, not necessarily to the player's centre: the
+            // smaller player can stand at a corner that cannot contain our body.
+            if (approachPlayer && TryContactDestination(from, to, out var direct))
+            {
+                pathFound = true; pathDestination = direct;
+                return;
+            }
             int start = Nearest(from, true), end = Nearest(to);
             if (start < 0 || end < 0) return;
-            SearchGrid(start, end);
+            if (approachPlayer)
+            {
+                SearchGrid(start, -1);
+                float best = float.PositiveInfinity;
+                int contactCell = -1;
+                Vector2 contact = default;
+                for (int i = 0; i < walkable.Length; i++)
+                {
+                    if (previous[i] < 0 || Vector2.Distance(Position(i), to) > 2) continue;
+                    if (!TryContactDestination(Position(i), to, out var candidate)) continue;
+                    int steps = 0;
+                    for (int n = i; n != start; n = previous[n]) steps++;
+                    float cost = steps + Vector2.Distance(Position(i), candidate);
+                    if (cost >= best) continue;
+                    best = cost; contactCell = i; contact = candidate;
+                }
+                if (contactCell >= 0) { end = contactCell; pathDestination = contact; }
+                else pathDestination = ClearSegment(Position(end), to) ? to : Position(end);
+            }
+            else
+            {
+                SearchGrid(start, end);
+                pathDestination = ClearSegment(Position(end), to) ? to : Position(end);
+            }
             if (previous[end] < 0) return;
             pathFound = true;
-            pathDestination = ClearSegment(Position(end), to) ? to : Position(end);
             for (int n = end; n != start; n = previous[n]) path.Add(Position(n));
             path.Reverse();
             // Route through the starting cell only when needed to avoid cutting a corner.
             // Always returning to that cell on every repath would make slow patrols oscillate.
             Vector2 first = path.Count > 0 ? path[0] : pathDestination;
             if (!ClearSegment(from, first)) path.Insert(0, Position(start));
+        }
+        bool TryContactDestination(Vector2 from, Vector2 playerPosition, out Vector2 destination)
+        {
+            destination = default;
+            float reach = Mathf.Max(0, touchDistance - .04f);
+            if (reach <= 0) return false;
+            float angle = Mathf.Atan2(from.y - playerPosition.y, from.x - playerPosition.x);
+            float best = float.PositiveInfinity;
+            bool found = false;
+            for (int i = 0; i < 16; i++)
+            {
+                float a = angle + i * Mathf.PI * 2 / 16;
+                Vector2 candidate = playerPosition + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * reach;
+                float cost = (candidate - from).sqrMagnitude;
+                if (cost >= best || Physics2D.OverlapCircle(candidate, .355f, obstacles)) continue;
+                if (Physics2D.Linecast(candidate, playerPosition, walls) || !ClearSegment(from, candidate)) continue;
+                best = cost; destination = candidate; found = true;
+            }
+            return found;
         }
         int SearchGrid(int start, int end)
         {

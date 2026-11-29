@@ -16,7 +16,15 @@ Material:
   disabledShaderPasses: []
   m_SavedProperties:
     serializedVersion: 3
-    m_TexEnvs: []
+    m_TexEnvs:
+    - _LeftFootTex:
+        m_Texture: {fileID: 2800000, guid: 6017e65973824cb4ac409f45430ebb95, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _RightFootTex:
+        m_Texture: {fileID: 2800000, guid: fef4ea3aab0144569cd33e56d9d86945, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
     - _Kind: 8

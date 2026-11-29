@@ -29,8 +29,22 @@ Material:
         m_Texture: {fileID: 2800000, guid: 8f30d440018e478aa6ee06cd5b255708, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _FloorLightVariant:
+        m_Texture: {fileID: 2800000, guid: c28a686230c14811a48742c766ebc36e, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FloorSoundVariant:
+        m_Texture: {fileID: 2800000, guid: c987d81686ac4466af3708346e050c32, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FloorScentVariant:
+        m_Texture: {fileID: 2800000, guid: 4742293242d343939a75ff0fbee0fad9, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _FloorVariantPercent: 5
+    - _FloorVariantSeed: 1
     - _UseArt: 1
     - _TileSize: 1
     - _Kind: 0

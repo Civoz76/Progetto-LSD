@@ -16,10 +16,25 @@ Material:
   disabledShaderPasses: []
   m_SavedProperties:
     serializedVersion: 3
-    m_TexEnvs: []
+    m_TexEnvs:
+    - _LightTex:
+        m_Texture: {fileID: 2800000, guid: 61c0564bc5e94708a265ffdd0e0bc685, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _SoundTex:
+        m_Texture: {fileID: 2800000, guid: fea3c564c72e421cbcfa8a08631d10b1, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _ScentTex:
+        m_Texture: {fileID: 2800000, guid: 7ca502d054ea438f98c9cf555d10d799, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _UseArt: 1
+    - _CreatureScentRange: 11
     - _Kind: 3
     - _Freshness: 1
     m_Colors:
+    - _CreatureScentColor: {r: 1, g: 1, b: 1, a: 1}
     - _Color: {r: 0.78, g: 0.23, b: 0.19, a: 1}

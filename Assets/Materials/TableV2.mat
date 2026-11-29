@@ -1,0 +1,38 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_Name: TableV2
+  m_Shader: {fileID: 4800000, guid: 46cea9087f58b3be8d115a599f845282, type: 3}
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 1
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _LightTex:
+        m_Texture: {fileID: 2800000, guid: 0a480f0a903d4fce89957f959e9a47d6, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _SoundTex:
+        m_Texture: {fileID: 2800000, guid: 9814c93d9e814699964e18e47ee686bf, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _ScentTex:
+        m_Texture: {fileID: 2800000, guid: 82171961707b412788cd1cc42cae7262, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _UseArt: 1
+    - _Kind: 1
+    - _Freshness: 1
+    m_Colors:
+    - _Color: {r: 0.27, g: 0.37, b: 0.39, a: 1}

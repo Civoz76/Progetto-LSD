@@ -36,10 +36,14 @@ public static class ProjectBuild
         InputConfiguration.Validate();
         HoleVerification.ValidateScene();
         if (!player.senses || !player.viewCamera || !player.aimMarker || player.bolts.Length < 4) throw new Exception("Player references incomplete");
-        var creature = UnityEngine.Object.FindAnyObjectByType<CreatureController>();
-        if (!creature || creature.patrol.Length < 2 || creature.scentTrail.Length < 20) throw new Exception("Creature references incomplete");
         if (Physics2D.OverlapCircle(player.transform.position, player.radius, player.walls)) throw new Exception("Player spawns inside wall");
-        if (Physics2D.OverlapCircle(creature.transform.position, .34f, creature.walls)) throw new Exception("Creature spawns inside wall");
+        foreach (var creature in UnityEngine.Object.FindObjectsByType<CreatureController>())
+        {
+            if (creature.patrol == null || creature.patrol.Length < 2 || creature.scentTrail == null || creature.scentTrail.Length < 20)
+                throw new Exception("Creature references incomplete: " + creature.name);
+            if (Physics2D.OverlapCircle(creature.transform.position, .34f, creature.walls))
+                throw new Exception("Creature spawns inside wall: " + creature.name);
+        }
         var shader = Shader.Find("LSD/Sensory");
         if (!shader || ShaderUtil.ShaderHasError(shader)) throw new Exception("Sensory shader has errors");
         // Keep original and generated scene files untouched, and retain the complete level list.

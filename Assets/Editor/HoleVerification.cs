@@ -19,21 +19,34 @@ public static class HoleVerification
     {
         Require(AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath), "missing reusable prefab");
         var holes = UnityEngine.Object.FindObjectsByType<FloorHole>();
-        Require(holes.Length >= 1, "no authored hole instances");
         foreach (var hole in holes)
         {
-            var collider = hole.GetComponent<BoxCollider2D>();
-            Require(hole.gameObject.layer == FloorHole.Layer && collider.enabled && !collider.isTrigger, "hole collider/layer: " + hole.name);
-            Require(collider.offset == Vector2.zero && Vector2.Distance(collider.size, Vector2.one * .88f) < .001f,
-                "resize via Transform Scale, not by changing the opening collider: " + hole.name);
-            Require(hole.transform.lossyScale.x > 0 && hole.transform.lossyScale.y > 0, "positive rectangle dimensions required");
+            var colliders = hole.GetComponents<Collider2D>();
+            Require(colliders.Length > 0, "missing opening collider: " + hole.name);
+            Require(hole.gameObject.layer == FloorHole.Layer, "hole layer: " + hole.name);
+            foreach (var collider in colliders)
+            {
+                Require(collider.enabled && !collider.isTrigger, "disabled or trigger opening collider: " + hole.name);
+                if (collider is BoxCollider2D box)
+                    Require(box.size.x > 0 && box.size.y > 0, "empty rectangular opening: " + hole.name);
+                else if (collider is PolygonCollider2D polygon)
+                {
+                    Require(polygon.pathCount > 0, "empty polygon opening: " + hole.name);
+                    for (int path = 0; path < polygon.pathCount; path++)
+                        Require(polygon.GetPath(path).Length >= 3, "invalid polygon opening: " + hole.name);
+                }
+                else Require(false, "unsupported opening collider on " + hole.name + ": " + collider.GetType().Name);
+            }
+            Require(Mathf.Abs(hole.transform.lossyScale.x) > .0001f && Mathf.Abs(hole.transform.lossyScale.y) > .0001f,
+                "zero opening dimensions: " + hole.name);
             Require(hole.fallSound && hole.fallDuration > 0, "missing fall cue");
-            Require(PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(hole.gameObject) == PrefabPath, "hole is not linked to prefab");
         }
         var player = UnityEngine.Object.FindAnyObjectByType<PlayerController>();
-        var creature = UnityEngine.Object.FindAnyObjectByType<CreatureController>();
+        Require(player, "missing player");
+        Physics2D.SyncTransforms();
         Require(!Physics2D.OverlapPoint(player.transform.position, FloorHole.Mask), "player starts in a hole");
-        Require(!Physics2D.OverlapCircle(creature.transform.position, .34f, FloorHole.Mask), "creature starts in a hole");
+        foreach (var creature in UnityEngine.Object.FindObjectsByType<CreatureController>())
+            Require(!Physics2D.OverlapCircle(creature.transform.position, .34f, FloorHole.Mask), "creature starts in a hole: " + creature.name);
     }
 
     // Runs only on existing authored objects, then reloads the scene to discard all test changes.

@@ -3,13 +3,12 @@ using UnityEngine;
 namespace ProjectLSD
 {
     [DisallowMultipleComponent]
-    [RequireComponent(typeof(BoxCollider2D))]
     [AddComponentMenu("Project LSD/Floor Hole")]
     public sealed class FloorHole : MonoBehaviour
     {
         public const int Layer = 9;
         public const int Mask = 1 << Layer;
-        [Tooltip("Resize with Transform Scale X/Y. The collider follows the dark opening; the striped rim is safe.")]
+        [Tooltip("Resize with Transform Scale X/Y. The collider follows the opening; the rectangular prefab has a safe striped rim.")]
         [Min(.1f)] public float fallDuration = .55f;
         public AudioClip fallSound;
 
@@ -28,11 +27,18 @@ namespace ProjectLSD
 
         void OnDrawGizmosSelected()
         {
-            var opening = GetComponent<BoxCollider2D>();
-            if (!opening) return;
             Gizmos.color = new Color(1, .65f, .2f, 1);
             Gizmos.matrix = transform.localToWorldMatrix;
-            Gizmos.DrawWireCube(opening.offset, opening.size);
+            var opening = GetComponent<BoxCollider2D>();
+            if (opening) Gizmos.DrawWireCube(opening.offset, opening.size);
+            var polygon = GetComponent<PolygonCollider2D>();
+            if (polygon)
+                for (int path = 0; path < polygon.pathCount; path++)
+                {
+                    var points = polygon.GetPath(path);
+                    for (int i = 0; i < points.Length; i++)
+                        Gizmos.DrawLine(points[i] + polygon.offset, points[(i + 1) % points.Length] + polygon.offset);
+                }
         }
     }
 }

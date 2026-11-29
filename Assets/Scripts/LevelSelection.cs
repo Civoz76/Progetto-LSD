@@ -73,6 +73,7 @@ namespace ProjectLSD
         {
             if (paths.Count == 0) return;
             lastSelection = paths[index];
+            if (System.IO.Path.GetFileNameWithoutExtension(lastSelection) == "Floor100") LevelIntro.NewGame();
             SessionController.PlayLevel(lastSelection);
         }
     }

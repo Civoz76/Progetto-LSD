@@ -12,7 +12,7 @@ public sealed class LevelGenerator : EditorWindow
 {
     const string Folder = "Assets/Scenes/Generated";
     const string AutoPlayKey = "LSD.GeneratedFloorToPlay";
-    int seed = 1001, holeCount = 3, obstacleCount = 7;
+    int seed = 1001, holeCount = 3, obstacleCount = 7, monsterCount = 1;
     float minimumExitDistance = 20;
     string lastGenerated;
     static readonly int Mask = (1 << 8) | FloorHole.Mask;
@@ -32,9 +32,10 @@ public sealed class LevelGenerator : EditorWindow
     void OnGUI()
     {
         EditorGUILayout.LabelField("Generate a separate test floor", EditorStyles.boldLabel);
-        EditorGUILayout.HelpBox("Six rooms with randomized connections. Output is a new editable scene; existing scenes are never overwritten. The seed reproduces a layout with the same settings and template.", MessageType.Info);
+        EditorGUILayout.HelpBox("29 x 18 units, six rooms with randomized connections. Output is a new editable scene; existing scenes are never overwritten. The seed reproduces a layout with the same settings and template.", MessageType.Info);
         seed = EditorGUILayout.IntField("Seed", seed);
         if (GUILayout.Button("New random seed")) seed = Guid.NewGuid().GetHashCode();
+        monsterCount = EditorGUILayout.IntSlider("Monsters", monsterCount, 0, 8);
         holeCount = EditorGUILayout.IntSlider("Holes", holeCount, 0, 8);
         obstacleCount = EditorGUILayout.IntSlider("Obstacles", obstacleCount, 0, 14);
         minimumExitDistance = EditorGUILayout.Slider("Minimum route to stairs", minimumExitDistance, 12, 40);
@@ -55,7 +56,7 @@ public sealed class LevelGenerator : EditorWindow
         {
             // Keep the Scene view from exposing the new layout before a blind playtest.
             if (play) EditorApplication.ExecuteMenuItem("Window/General/Game");
-            lastGenerated = Generate(seed, holeCount, obstacleCount, minimumExitDistance);
+            lastGenerated = Generate(seed, holeCount, obstacleCount, minimumExitDistance, monsterCount);
             if (play)
             {
                 SessionState.SetString(AutoPlayKey, lastGenerated);
@@ -89,10 +90,10 @@ public sealed class LevelGenerator : EditorWindow
         };
     }
 
-    public static string Generate(int seed, int holes, int obstacles, float minimumDistance)
+    public static string Generate(int seed, int holes, int obstacles, float minimumDistance, int monsters = 1)
     {
         if (EditorApplication.isPlaying) throw new InvalidOperationException("Generate outside Play Mode.");
-        if (holes < 0 || holes > 8 || obstacles < 0 || obstacles > 14 || minimumDistance < 12 || minimumDistance > 40)
+        if (monsters < 0 || monsters > 8 || holes < 0 || holes > 8 || obstacles < 0 || obstacles > 14 || minimumDistance < 12 || minimumDistance > 40)
             throw new ArgumentOutOfRangeException("Use the ranges shown in the generator window.");
         if (!AssetDatabase.IsValidFolder(Folder)) AssetDatabase.CreateFolder("Assets/Scenes", "Generated");
         string path = AssetDatabase.GenerateUniqueAssetPath(Folder + "/TestFloor_" + seed + ".unity");
@@ -105,9 +106,10 @@ public sealed class LevelGenerator : EditorWindow
                 if (EditorUtility.DisplayCancelableProgressBar("Generating test floor", "Checking layout " + (attempt + 1) + " / 30", attempt / 30f))
                     throw new OperationCanceledException("Generation cancelled.");
                 var scene = EditorSceneManager.OpenScene(path);
-                if (!Populate(random, holes, obstacles, minimumDistance, out int route)) continue;
+                if (!Populate(random, holes, obstacles, minimumDistance, monsters, out int route)) continue;
                 var session = Object.FindAnyObjectByType<SessionController>();
                 var info = session.gameObject.AddComponent<GeneratedFloorInfo>();
+                info.monsters = monsters; info.generatorVersion = 2;
                 info.seed = seed; info.holes = holes; info.obstacles = obstacles;
                 info.minimumExitDistance = minimumDistance; info.actualRouteLength = route;
                 info.sourceScene = ProjectBuild.ScenePath;
@@ -136,12 +138,14 @@ public sealed class LevelGenerator : EditorWindow
         LevelCatalogEditor.AddGenerated(generated);
     }
 
-    static bool Populate(System.Random random, int holes, int obstacles, float minimumDistance, out int routeLength)
+    static bool Populate(System.Random random, int holes, int obstacles, float minimumDistance, int monsters, out int routeLength)
     {
         routeLength = 0;
         var session = Object.FindAnyObjectByType<SessionController>();
-        var creature = Object.FindAnyObjectByType<CreatureController>();
-        creature.gridMin = new Vector2(-12, -7); creature.width = 25; creature.height = 15;
+        var creature = Object.FindAnyObjectByType<CreatureController>(FindObjectsInactive.Include);
+        if (!creature) throw new InvalidOperationException("The template needs a monster (it may be inactive) to copy its settings.");
+        creature.gridMin = FloorLayout.GridMin;
+        creature.width = FloorLayout.GridWidth; creature.height = FloorLayout.GridHeight;
         session.exit.gameObject.SetActive(false);
         var wallSource = Object.FindObjectsByType<BoxCollider2D>().First(c => c.name.StartsWith("West divider"));
         var propSources = Object.FindObjectsByType<BoxCollider2D>().Where(c => c.transform.parent && c.transform.parent.name.StartsWith("Equipment")).OrderBy(c => c.name).ToArray();
@@ -156,8 +160,8 @@ public sealed class LevelGenerator : EditorWindow
         // A randomized spanning tree guarantees connected rooms; extra doors provide loops.
         var edges = new List<(int a, int b, bool vertical, float fixedAxis, float lo, float hi)>();
         for (int row = 0; row < 2; row++)
-            for (int col = 0; col < 2; col++) edges.Add((row * 3 + col, row * 3 + col + 1, true, -4 + col * 8, row == 0 ? -8 : 0, row == 0 ? 0 : 8));
-        for (int col = 0; col < 3; col++) edges.Add((col, col + 3, false, 0, col == 0 ? -13 : -4 + (col - 1) * 8, col == 2 ? 13 : -4 + col * 8));
+            for (int col = 0; col < 2; col++) edges.Add((row * 3 + col, row * 3 + col + 1, true, -4.5f + col * 9, row == 0 ? -FloorLayout.Height / 2 : 0, row == 0 ? 0 : FloorLayout.Height / 2));
+        for (int col = 0; col < 3; col++) edges.Add((col, col + 3, false, 0, col == 0 ? -FloorLayout.Width / 2 : -4.5f + (col - 1) * 9, col == 2 ? FloorLayout.Width / 2 : -4.5f + col * 9));
         for (int i = edges.Count - 1; i > 0; i--) { int j = random.Next(i + 1); var e = edges[i]; edges[i] = edges[j]; edges[j] = e; }
         int[] group = { 0, 1, 2, 3, 4, 5 };
         foreach (var edge in edges)
@@ -189,7 +193,7 @@ public sealed class LevelGenerator : EditorWindow
             bool isHole = i >= obstacles, placed = false;
             for (int attempt = 0; attempt < 80; attempt++)
             {
-                Vector2 position = new Vector2(random.Next(-11, 12), random.Next(-6, 7));
+                Vector2 position = new Vector2(random.Next(-12, 13), random.Next(-7, 8));
                 Vector2 size = new Vector2(random.Next(12, 25) / 10f, random.Next(12, 25) / 10f);
                 if (Physics2D.OverlapBox(position, size + Vector2.one * .9f, 0, Mask)) continue;
                 GameObject go = isHole ? (GameObject)PrefabUtility.InstantiatePrefab(holePrefab, propParent) : Object.Instantiate(propSources[random.Next(propSources.Length)].gameObject, propParent);
@@ -221,8 +225,8 @@ public sealed class LevelGenerator : EditorWindow
                 session.exit.rotation = Quaternion.Euler(0, 0, ((firstSide + side) % 4) * 90);
                 session.exit.gameObject.SetActive(true);
                 Physics2D.SyncTransforms();
-                Vector2 approach = Navigation.Position(end) - (Vector2)session.exit.up * 2;
-                Vector2 inside = session.exit.TransformPoint(new Vector3(0, -.35f));
+                Vector2 approach = Navigation.Position(end) + (Vector2)session.exit.up * 2;
+                Vector2 inside = session.exit.TransformPoint(new Vector3(0, .35f));
                 var candidate = new Navigation();
                 int approachCell = candidate.Cells.FindIndex(i => Vector2.Distance(Navigation.Position(i), approach) < .01f);
                 if (approachCell < 0 || !candidate.Cells.Contains(start) || !candidate.Connected()) continue;
@@ -235,12 +239,33 @@ public sealed class LevelGenerator : EditorWindow
             }
             if (finalNav == null) continue;
             var enemies = finalNav.Cells.Where(i => Vector2.Distance(Navigation.Position(start), Navigation.Position(i)) >= Mathf.Max(7, creature.smellRadius + 2) && Vector2.Distance(Navigation.Position(end), Navigation.Position(i)) > 3).ToList();
-            if (enemies.Count == 0) continue;
+            if (monsters > 0 && enemies.Count == 0) continue;
             Place(session.player.transform, start);
-            int enemy = enemies[random.Next(enemies.Count)];
-            Place(creature.transform, enemy);
-            for (int i = 0; i < creature.patrol.Length; i++)
-                Place(creature.patrol[i], i == 0 ? enemy : finalNav.Cells[random.Next(finalNav.Cells.Count)]);
+            var spawns = new List<int>();
+            for (int n = 0; n < monsters && enemies.Count > 0; n++)
+            {
+                int cell = enemies[random.Next(enemies.Count)];
+                spawns.Add(cell);
+                enemies.RemoveAll(i => Vector2.Distance(Navigation.Position(i), Navigation.Position(cell)) < 2);
+            }
+            if (spawns.Count != monsters) continue;
+            // The template contributes settings, not its previous monster count.
+            foreach (var other in Object.FindObjectsByType<CreatureController>())
+            {
+                if (other == creature) continue;
+                other.gameObject.SetActive(false);
+                foreach (var mark in other.scentTrail) mark.enabled = false;
+            }
+            creature.gameObject.SetActive(monsters > 0);
+            if (monsters == 0) foreach (var mark in creature.scentTrail) mark.enabled = false;
+            for (int n = 0; n < monsters; n++)
+            {
+                var agent = n == 0 ? creature : CreatureAuthoring.Duplicate(creature);
+                if (n > 0) agent.transform.parent.position += (Vector3)(Navigation.Position(spawns[n]) - (Vector2)agent.transform.position);
+                Place(agent.transform, spawns[n]);
+                for (int i = 0; i < agent.patrol.Length; i++)
+                    Place(agent.patrol[i], i == 0 ? spawns[n] : finalNav.Cells[random.Next(finalNav.Cells.Count)]);
+            }
             session.player.aimMarker.position = session.player.transform.position + Vector3.right * .52f;
             routeLength = entranceDistance;
             return true;
@@ -257,24 +282,24 @@ public sealed class LevelGenerator : EditorWindow
     sealed class Navigation
     {
         public readonly List<int> Cells = new List<int>();
-        readonly List<int>[] neighbours = new List<int>[375];
-        public static Vector2 Position(int i) => new Vector2(-12 + i % 25, -7 + i / 25);
+        readonly List<int>[] neighbours = new List<int>[FloorLayout.CellCount];
+        public static Vector2 Position(int i) => FloorLayout.GridMin + new Vector2(i % FloorLayout.GridWidth, i / FloorLayout.GridWidth);
         public Navigation()
         {
-            for (int i = 0; i < 375; i++)
+            for (int i = 0; i < FloorLayout.CellCount; i++)
                 if (!Physics2D.OverlapCircle(Position(i), .4f, Mask)) { Cells.Add(i); neighbours[i] = new List<int>(); }
             foreach (int i in Cells)
             {
-                foreach (int j in new[] { i - 1, i + 1, i - 25, i + 25 })
+                foreach (int j in new[] { i - 1, i + 1, i - FloorLayout.GridWidth, i + FloorLayout.GridWidth })
                 {
-                    if (j < 0 || j >= 375 || neighbours[j] == null || Vector2.Distance(Position(i), Position(j)) > 1.01f) continue;
+                    if (j < 0 || j >= FloorLayout.CellCount || neighbours[j] == null || Vector2.Distance(Position(i), Position(j)) > 1.01f) continue;
                     if (!Physics2D.CircleCast(Position(i), .4f, Position(j) - Position(i), 1, Mask)) neighbours[i].Add(j);
                 }
             }
         }
         public int[] Distances(int start)
         {
-            int[] distance = Enumerable.Repeat(-1, 375).ToArray();
+            int[] distance = Enumerable.Repeat(-1, FloorLayout.CellCount).ToArray();
             var queue = new Queue<int>(); queue.Enqueue(start); distance[start] = 0;
             while (queue.Count > 0)
             {

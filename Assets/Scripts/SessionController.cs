@@ -13,6 +13,9 @@ namespace ProjectLSD
         public InputActionAsset inputActions;
         [Header("Scene references")]
         public GameObject home, hud, result;
+        public LevelIntro levelIntro;
+        public CameraShake cameraShake;
+        public GameplayHud gameplayHud;
         public TMP_Text resultTitle, resultBody, resultButtonLabel, status, batteryLabel, hint;
         public TMP_Text timerLabel, versionLabel;
         public LevelCatalog levelCatalog;
@@ -52,15 +55,15 @@ namespace ProjectLSD
         }
         public PlayerController player;
         public Transform exit;
-        // The open edge of the stairs is local -Y. All other edges have authored walls.
+        // The open edge of the stairs is local +Y. All other edges have authored walls.
         public bool CrossesStairEntrance(Vector2 from, Vector2 to, out Vector2 entry)
         {
             entry = to;
             if (!exit || !exit.gameObject.activeInHierarchy) return false;
             Vector2 a = exit.InverseTransformPoint(from);
             Vector2 b = exit.InverseTransformPoint(to);
-            if (a.y > -.5f || b.y < -.5f || b.y <= a.y) return false;
-            float t = (-.5f - a.y) / (b.y - a.y);
+            if (a.y < .5f || b.y > .5f || b.y >= a.y) return false;
+            float t = (.5f - a.y) / (b.y - a.y);
             if (Mathf.Abs(Mathf.Lerp(a.x, b.x, t)) >= .45f) return false;
             entry = Vector2.Lerp(from, to, t);
             return true;
@@ -132,6 +135,14 @@ namespace ProjectLSD
         public void Begin()
         {
             if (Playing) return;
+            if (levelIntro && !levelIntro.Completed)
+            {
+                if (levelIntro.Visible) return;
+                home.SetActive(false); hud.SetActive(false); result.SetActive(false);
+                player.SetMouseAim(false);
+                levelIntro.Show();
+                return;
+            }
             player.viewCamera.rect = new Rect(60f / 640f, 0, 580f / 640f, 1);
             if (versionLabel)
             {
@@ -141,6 +152,13 @@ namespace ProjectLSD
                 versionLabel.rectTransform.sizeDelta = new Vector2(156, 30);
                 versionLabel.fontSize = 16;
                 versionLabel.text = "NEW " + Application.version;
+                if (gameplayHud)
+                {
+                    versionLabel.rectTransform.anchorMin = versionLabel.rectTransform.anchorMax = new Vector2(1, 0);
+                    versionLabel.rectTransform.pivot = new Vector2(1, 0);
+                    versionLabel.rectTransform.anchoredPosition = new Vector2(-12, 12);
+                    versionLabel.rectTransform.sizeDelta = new Vector2(300, 30);
+                }
             }
             player.PrepareSenses();
             elapsedTime = 0;
@@ -153,6 +171,11 @@ namespace ProjectLSD
         }
         void Update()
         {
+            if (levelIntro && levelIntro.Visible)
+            {
+                if (cancelAction.WasPressedThisFrame()) Restart();
+                return;
+            }
             if (promptsGamepad != PlayerController.UsingGamepad && layeredButton) RefreshTestMode();
             if (!Playing && PlayerController.UsingGamepad && !UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject)
                 UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(home.activeSelf ? startButton.gameObject : resultButton.gameObject);
@@ -177,6 +200,11 @@ namespace ProjectLSD
             if (!Playing) return;
             if (Time.unscaledTime < nextHud) return;
             nextHud = Time.unscaledTime + .1f;
+            if (gameplayHud)
+            {
+                if (gameplayHud.timer) gameplayHud.timer.text = FormatTime(elapsedTime);
+                return;
+            }
             string[] modes = { "01  LIGHT", "03  SOUND", "02  SCENT" };
             status.text = modes[player.Sense] + "\n\nBOLTS " + player.BoltsRemaining + "\nVIAL " + (player.HasVial ? "1" : "0");
             batteryFill.fillAmount = player.Battery;

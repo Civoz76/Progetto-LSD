@@ -65,12 +65,21 @@ namespace ProjectLSD
         public bool LightOn => lamp && !Recharging && (Sense == 0 || SessionController.LayeredSenses) && Battery > 0 && session.Playing;
         public Vector2 Aim { get; private set; } = Vector2.right;
         public Renderer vialMarker;
+        [Header("Vial scent lifetime")]
+        [Min(.1f)] public float vialScentSeconds = 15;
+        float vialExpiresAt;
+        public float VialSecondsRemaining => VialPlaced ? Mathf.Max(0, vialExpiresAt - Time.time) : 0;
+        public float VialRemainingFraction => Mathf.Clamp01(VialSecondsRemaining / Mathf.Max(.1f, vialScentSeconds));
+        public void LimitVialLifetime(float seconds)
+        {
+            if (VialPlaced) vialExpiresAt = Mathf.Min(vialExpiresAt, Time.time + Mathf.Max(0, seconds));
+        }
         public bool HasVial { get; private set; } = true;
         public bool VialPlaced => !HasVial && vialMarker && vialMarker.enabled;
         InputAction overlayCycle, overlayFlashlight;
         public void PrepareSenses() { Sense = SessionController.LayeredSenses ? 2 : 0; }
         bool lamp;
-        float nextThrow, stepDistance;
+        float nextThrow;
         float litSeconds, batteryAtIgnition;
         Vector2 input;
         InputActionMap gameplay;
@@ -135,6 +144,13 @@ namespace ProjectLSD
             Cursor.lockState = active && !UsingGamepad ? CursorLockMode.Locked : CursorLockMode.None;
             Cursor.visible = !active;
         }
+        Vector2 movementFacing;
+        void UpdateFacing()
+        {
+            Vector2 facing = input.sqrMagnitude > .0001f && movementFacing.sqrMagnitude > .000001f
+                ? movementFacing : Aim;
+            transform.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(facing.y, facing.x) * Mathf.Rad2Deg - 90);
+        }
         void UpdateAim()
         {
             Vector2 delta = aimDelta.ReadValue<Vector2>();
@@ -147,12 +163,13 @@ namespace ProjectLSD
             }
             else aimOffset = Vector2.ClampMagnitude(aimOffset + delta * (unitsPerPixel * aimSensitivity), aimReach);
             if (aimOffset.sqrMagnitude > .01f) Aim = aimOffset.normalized;
-            transform.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(Aim.y, Aim.x) * Mathf.Rad2Deg - 90);
+            UpdateFacing();
             float reach = Mathf.Max(.35f, aimOffset.magnitude);
             aimMarker.position = transform.position + (Vector3)(Aim * reach) + Vector3.back * .03f;
         }
         void Update()
         {
+            if (VialPlaced && Time.time >= vialExpiresAt) vialMarker.enabled = false;
             if (SenseWheelOpen)
             {
                 if (!session.Playing) { CancelSenseSelection(); return; }
@@ -225,6 +242,7 @@ namespace ProjectLSD
             if (Sense == 2 && !senseChanged && HasVial && vialMarker && throwBolt.WasPressedThisFrame())
             {
                 HasVial = false;
+                vialExpiresAt = Time.time + Mathf.Max(.1f, vialScentSeconds);
                 Vector3 drop = transform.position;
                 vialMarker.transform.position = new Vector3(drop.x, drop.y, -.34f);
                 vialMarker.enabled = true;
@@ -295,6 +313,8 @@ namespace ProjectLSD
             if (!session.Playing) return;
             Vector2 before = transform.position;
             Vector2 moved = Motion.Move(before, input * speed * Time.fixedDeltaTime, radius, walls);
+            movementFacing = moved - before;
+            UpdateFacing();
             if (FloorHole.Crosses(before, moved, out var hole, out var entry))
             {
                 transform.position = new Vector3(entry.x, entry.y, transform.position.z);
@@ -307,16 +327,10 @@ namespace ProjectLSD
                 session.Finish(true);
                 return;
             }
-            if (scentTrail) scentTrail.RecordMovement(before, moved);
+            if (scentTrail) scentTrail.RecordMovement(before, moved, senses);
             foreach (Bolt bolt in bolts)
                 if (bolt.TryCollect(moved, boltPickupRadius, walls.value | FloorHole.Mask)
                     || bolt.TryCatchPlayerMovement(before, moved, radius)) BoltsRemaining++;
-            stepDistance += Vector2.Distance(before, moved);
-            if (stepDistance > .95f)
-            {
-                stepDistance = 0;
-                senses.Pulse(moved, 1.8f, 2.2f, .12f);
-            }
         }
     }
     public static class Motion
