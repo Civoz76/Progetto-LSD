@@ -34,18 +34,26 @@ namespace ProjectLSD
         int storyIndex = -1;
         Sprite levelImage;
         string ContinueLabel => storyIndex >= 0 ? "CONTINUE" : "ENTER FLOOR";
+        public void Configure(LevelContext level)
+        {
+            Completed = false;
+            storyIndex = -1;
+            message = level.introMessage;
+            levelImage = level.introImage;
+            charactersPerSecond = level.charactersPerSecond;
+            gameObject.SetActive(false);
+        }
         public void Show()
         {
             if (!initialized)
             {
                 continueButton.onClick.AddListener(Advance);
                 backButton.onClick.AddListener(session.Restart);
-                levelImage = illustration.sprite;
                 initialized = true;
             }
             gameObject.SetActive(true);
             // Generated scenes inherit the template UI but not the opening narrative.
-            storyIndex = !storySeen && gameObject.scene.name == "Floor100" && openingStory.Length > 0 ? 0 : -1;
+            storyIndex = !storySeen && System.IO.Path.GetFileNameWithoutExtension(session.CurrentLevelPath) == "Floor100" && openingStory.Length > 0 ? 0 : -1;
             ShowPage();
         }
         void ShowPage()
@@ -57,7 +65,7 @@ namespace ProjectLSD
             }
             openedFrame = Time.frameCount;
             title.text = storyIndex >= 0 ? openingStory[storyIndex].title :
-                session.levelCatalog ? session.levelCatalog.Label(gameObject.scene.path) : gameObject.scene.name;
+                session.levelCatalog ? session.levelCatalog.Label(session.CurrentLevelPath) : System.IO.Path.GetFileNameWithoutExtension(session.CurrentLevelPath);
             body.text = storyIndex >= 0 ? openingStory[storyIndex].text : message;
             illustration.sprite = storyIndex >= 0 ? openingStory[storyIndex].image : levelImage;
             body.maxVisibleCharacters = int.MaxValue;

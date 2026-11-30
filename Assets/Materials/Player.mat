@@ -18,15 +18,15 @@ Material:
     serializedVersion: 3
     m_TexEnvs:
     - _LightTex:
-        m_Texture: {fileID: 2800000, guid: 27ed1274f14a4b73a148587db95f6885, type: 3}
+        m_Texture: {fileID: 2800000, guid: e1503dbc59f04c7b8c5d80d35ffa61e4, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _SoundTex:
-        m_Texture: {fileID: 2800000, guid: 3578a66ae78643ac84eb184c9064f1e3, type: 3}
+        m_Texture: {fileID: 2800000, guid: 03adf8d49f6a4228b6f23b9c823d33f3, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _ScentTex:
-        m_Texture: {fileID: 2800000, guid: 5f29e71bc6854c6bb4ed066e4122a185, type: 3}
+        m_Texture: {fileID: 2800000, guid: 9df4fc5a6b05494db1710e879f125a4a, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     m_Ints: []
@@ -36,4 +36,5 @@ Material:
     - _Kind: 2
     - _Freshness: 1
     m_Colors:
+    - _PlayerArtScale: {r: 1.4285715, g: 1.1428572, b: 1, a: 1}
     - _Color: {r: 0.93, g: 0.77, b: 0.48, a: 1}

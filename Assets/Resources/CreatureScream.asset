@@ -1,0 +1,36 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f6dab1e3a1ad43faa2ed6c07f5b50ab4, type: 3}
+  m_Name: CreatureScream
+  m_EditorClassIdentifier:
+  framesPerSecond: 12
+  sightFrames:
+  - {fileID: 2800000, guid: 7eb8f9aa249c4c3580cfe4bcd8a21ebe, type: 3}
+  - {fileID: 2800000, guid: 865d1189f0b14f67b7ca1befa3d9a06a, type: 3}
+  - {fileID: 2800000, guid: 8f43452552094ddabdaf66f887e26fee, type: 3}
+  - {fileID: 2800000, guid: 1065730e38a04ffd99616a6fd9701057, type: 3}
+  - {fileID: 2800000, guid: 4d3428356d7341a8a7c90f33955f7ba3, type: 3}
+  - {fileID: 2800000, guid: 04579102b7864fd583f908cdb80b88dc, type: 3}
+  hearingFrames:
+  - {fileID: 2800000, guid: bfba09d708ba445d8814e50af146e34a, type: 3}
+  - {fileID: 2800000, guid: 19647d6326f243a695713731d61253e8, type: 3}
+  - {fileID: 2800000, guid: 26dea6ca8d39476fac0606e6c5a1f08d, type: 3}
+  - {fileID: 2800000, guid: 7d18ded75f3544428f1f178a7456dfcd, type: 3}
+  - {fileID: 2800000, guid: afebf6f6fd7446858a2995d4d574aac5, type: 3}
+  - {fileID: 2800000, guid: 4a96f4943777408db7325a3adc284189, type: 3}
+  smellFrames:
+  - {fileID: 2800000, guid: f9fcd40696dd4182a73df990f57bdfe0, type: 3}
+  - {fileID: 2800000, guid: bca899177403448785d59f969d57e06a, type: 3}
+  - {fileID: 2800000, guid: b1a04615d0574fbdb943fff44e6d7bae, type: 3}
+  - {fileID: 2800000, guid: fc2d3e1883924357a05a40957cd4c068, type: 3}
+  - {fileID: 2800000, guid: c3c99acc0bfc4862bb118e75c86d53dc, type: 3}
+  - {fileID: 2800000, guid: 05dddd534eb144f6a8b9f71cc2745d9b, type: 3}

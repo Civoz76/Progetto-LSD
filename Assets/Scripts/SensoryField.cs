@@ -9,13 +9,33 @@ namespace ProjectLSD
         public AudioSource impacts;
         public AudioClip impactClip;
         public AudioSource footsteps;
+        public AudioSource playerFootsteps;
         public AudioClip footstepClip;
         public AudioClip playerStepClip;
-        [Range(0, 1)] public float playerStepVolume = .5f;
+        [Range(0, 1)] public float playerStepVolume = .15f;
+        [Range(0, .3f)] public float playerStepPitchVariation = .08f;
+        [Range(0, .5f)] public float playerStepVolumeVariation = .1f;
         public AudioClip screamClip;
         [Range(0, 2)] public float screamVolume = 1.4f;
         Vector4 lastScream = new Vector4(0, 0, -100, 0);
         static readonly int ScreamMark = Shader.PropertyToID("_LastScream");
+        static readonly int ScreamRipples = Shader.PropertyToID("_ScreamRipples");
+        static readonly int ScreamRippleSettings = Shader.PropertyToID("_ScreamRippleSettings");
+        static readonly int ActiveScreamRipples = Shader.PropertyToID("_ActiveScreamRipples");
+        [Header("Scream particles")]
+        [Min(.05f)] public float screamRippleDuration = .65f;
+        [Min(0)] public float screamRippleHoldSeconds = 3.5f;
+        [Min(.1f)] public float screamRippleRadius = 1.92f;
+        [Range(0, 1)] public float screamRippleIntensity = .8f;
+        const int ScreamRippleCount = 32;
+        readonly Vector4[] screamRipples = new Vector4[ScreamRippleCount];
+        readonly Vector4[] visibleScreamRipples = new Vector4[ScreamRippleCount];
+        int nextScreamRipple;
+        [Header("Dust in light beams")]
+        [Range(0, 1)] public float flashlightDustIntensity = .42f;
+        [Range(0, 1)] public float windowDustIntensity = .5f;
+        [Min(0)] public float dustDriftSpeed = .05f;
+        static readonly int DustSettings = Shader.PropertyToID("_DustSettings");
         Vector4 lastFootstep = new Vector4(0, 0, -100, 0);
         static readonly int StepMark = Shader.PropertyToID("_LastFootstep");
         public LayerMask walls = 256;
@@ -59,10 +79,12 @@ namespace ProjectLSD
         public void PlayerFootstep(Vector2 position)
         {
             Pulse(position, 1.8f, 2.2f, 0);
-            if (footsteps && playerStepClip && playerStepClip.loadState == AudioDataLoadState.Loaded)
+            if (playerFootsteps && playerStepClip && playerStepClip.loadState == AudioDataLoadState.Loaded)
             {
-                footsteps.panStereo = 0;
-                footsteps.PlayOneShot(playerStepClip, playerStepVolume);
+                playerFootsteps.pitch = 1 + Random.Range(-playerStepPitchVariation, playerStepPitchVariation);
+                playerFootsteps.panStereo = 0;
+                playerFootsteps.PlayOneShot(playerStepClip,
+                    playerStepVolume * (1 + Random.Range(-playerStepVolumeVariation, playerStepVolumeVariation)));
             }
         }
         public bool Perceives(Vector2 position)
@@ -92,14 +114,16 @@ namespace ProjectLSD
         }
         public void CreatureScream(Vector2 position, float hearingRadius)
         {
+            screamRipples[nextScreamRipple] = new Vector4(position.x, position.y, Time.time, 1);
+            nextScreamRipple = (nextScreamRipple + 1) % ScreamRippleCount;
             if (Vector2.Distance(position, player.transform.position) < hearingRadius && session.cameraShake)
                 session.cameraShake.PlayFirstScream();
             PlayCreatureSound(position, hearingRadius, screamClip, ref lastScream, screamVolume);
         }
         public void CreatureChaseVoice(Vector2 position, float hearingRadius, float revealRadius)
         {
-            if (Vector2.Distance(position, player.transform.position) >= hearingRadius) return;
             CreatureScream(position, hearingRadius);
+            if (Vector2.Distance(position, player.transform.position) >= hearingRadius) return;
             // The creature's own voice reveals its surroundings without attracting itself.
             Pulse(position, revealRadius, 0, 0, true);
         }
@@ -126,6 +150,9 @@ namespace ProjectLSD
         {
             WindowLight.UpdateShader();
             Shader.SetGlobalVector(ScreamMark, lastScream);
+            UpdateScreamRipples();
+            Shader.SetGlobalVector(DustSettings,
+                new Vector4(flashlightDustIntensity, windowDustIntensity, dustDriftSpeed, 0));
             Shader.SetGlobalVector(StepMark, lastFootstep);
             Shader.SetGlobalFloat("_Running", 1);
             Shader.SetGlobalFloat("_LayeredSenses", SessionController.LayeredSenses ? 1 : 0);
@@ -148,8 +175,23 @@ namespace ProjectLSD
             }
             sight.SetPixels(rayPixels); sight.Apply(false, false);
         }
+        void UpdateScreamRipples()
+        {
+            float lifetime = Mathf.Max(.05f, screamRippleDuration) + Mathf.Max(0, screamRippleHoldSeconds) + .2f;
+            int count = 0;
+            foreach (var ripple in screamRipples)
+                if (ripple.w > 0 && Time.time - ripple.z < lifetime) visibleScreamRipples[count++] = ripple;
+
+            Shader.SetGlobalInt(ActiveScreamRipples, count);
+            if (count == 0) return;
+            Shader.SetGlobalVectorArray(ScreamRipples, visibleScreamRipples);
+            Shader.SetGlobalVector(ScreamRippleSettings,
+                new Vector4(screamRippleDuration, screamRippleRadius, screamRippleIntensity, screamRippleHoldSeconds));
+        }
+
         void OnDisable()
         {
+            Shader.SetGlobalInt(ActiveScreamRipples, 0);
             WindowLight.ReleaseShader();
             Shader.SetGlobalFloat("_Running", 0);
             if (sight) Destroy(sight);

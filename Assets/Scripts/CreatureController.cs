@@ -11,6 +11,7 @@ namespace ProjectLSD
         {
             Active.Remove(this);
             ClearScent();
+            StopScreamAnimation();
         }
         public void ClearScent()
         {
@@ -50,6 +51,14 @@ namespace ProjectLSD
         [Min(.01f)] public float chaseRevealRadius = 1.8f;
         float nextChaseVoice;
         bool wasChasing;
+        static CreatureScreamAnimation screamAnimation;
+        static readonly int LightTexture = Shader.PropertyToID("_LightTex");
+        static readonly int SoundTexture = Shader.PropertyToID("_SoundTex");
+        static readonly int ScentTexture = Shader.PropertyToID("_ScentTex");
+        Renderer creatureVisual;
+        MaterialPropertyBlock idleScreamProperties, screamProperties;
+        float screamStarted;
+        int screamFrame = -1;
         [Header("Smell detection")]
         [Min(0), Tooltip("Player detection radius in world units. Smell passes through walls; zero disables it.")]
         public float smellRadius = 4f;
@@ -97,6 +106,10 @@ namespace ProjectLSD
         }
         void Start()
         {
+            if (!screamAnimation) screamAnimation = Resources.Load<CreatureScreamAnimation>("CreatureScream");
+            creatureVisual = GetComponent<Renderer>();
+            idleScreamProperties = new MaterialPropertyBlock();
+            screamProperties = new MaterialPropertyBlock();
             var mesh = GetComponent<MeshFilter>();
             scentEmissionWidth = mesh && mesh.sharedMesh
                 ? mesh.sharedMesh.bounds.size.x * Mathf.Abs(transform.lossyScale.x) * scentEmissionWidthMultiplier
@@ -157,6 +170,7 @@ namespace ProjectLSD
             {
                 nextChaseVoice = Time.time + Mathf.Max(.1f, chaseVoiceInterval);
                 senses.CreatureChaseVoice(moved, chaseHearingRadius, chaseRevealRadius);
+                StartScreamAnimation();
             }
             wasChasing = chasing;
             if (scentTrail.Length > 0 && movement.sqrMagnitude > .000001f && Time.time > nextScent)
@@ -253,7 +267,43 @@ namespace ProjectLSD
             screamed = true;
             screamPosition = position;
             senses.CreatureScream(position, screamHearingRadius);
+            StartScreamAnimation();
             nextChaseVoice = Time.time + Mathf.Max(.1f, chaseVoiceInterval);
+        }
+
+        void StartScreamAnimation()
+        {
+            if (!creatureVisual || !screamAnimation || screamAnimation.FrameCount == 0) return;
+            if (screamFrame < 0)
+            {
+                creatureVisual.GetPropertyBlock(idleScreamProperties);
+                creatureVisual.GetPropertyBlock(screamProperties);
+            }
+            screamStarted = Time.time;
+            ApplyScreamFrame(0);
+        }
+
+        void LateUpdate()
+        {
+            if (screamFrame < 0 || !session || !session.Playing) return;
+            int frame = Mathf.FloorToInt((Time.time - screamStarted) * Mathf.Max(1, screamAnimation.framesPerSecond));
+            if (frame >= screamAnimation.FrameCount) StopScreamAnimation();
+            else if (frame >= 0 && frame != screamFrame) ApplyScreamFrame(frame);
+        }
+
+        void ApplyScreamFrame(int frame)
+        {
+            screamFrame = frame;
+            screamProperties.SetTexture(LightTexture, screamAnimation.sightFrames[frame]);
+            screamProperties.SetTexture(SoundTexture, screamAnimation.hearingFrames[frame]);
+            screamProperties.SetTexture(ScentTexture, screamAnimation.smellFrames[frame]);
+            creatureVisual.SetPropertyBlock(screamProperties);
+        }
+
+        void StopScreamAnimation()
+        {
+            if (screamFrame >= 0 && creatureVisual) creatureVisual.SetPropertyBlock(idleScreamProperties);
+            screamFrame = -1;
         }
 
         float ChooseTarget(Vector2 here, bool detectsPlayer)

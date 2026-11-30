@@ -54,6 +54,13 @@ public static class HoleVerification
     {
         Require(Application.isBatchMode, "run in an isolated batch validation project");
         ProjectBuild.Validate();
+        EditorSceneManager.OpenScene(SessionController.CommonPath);
+        EditorSceneManager.OpenScene(ProjectBuild.ScenePath, OpenSceneMode.Additive);
+        var context = UnityEngine.Object.FindAnyObjectByType<LevelContext>();
+        var sharedSession = UnityEngine.Object.FindAnyObjectByType<SessionController>();
+        sharedSession.player = context.player;
+        sharedSession.exit = context.exit;
+        context.Connect(sharedSession);
         try
         {
             var holes = UnityEngine.Object.FindObjectsByType<FloorHole>();
@@ -104,7 +111,7 @@ public static class HoleVerification
             Call(creature, "Start");
             AssertSafeRoute(creature, new Vector2(-2, 2), new Vector2(2, 2));
             AssertSafeRoute(creature, session.player.transform.position, session.exit.position);
-            Call(creature, "FindPath", new Vector2(-2, 2), new Vector2(-.5f, 2.5f));
+            Call(creature, "FindPath", new Vector2(-2, 2), new Vector2(-.5f, 2.5f), false);
             Require((bool)Get(creature, "pathFound") && !Physics2D.OverlapCircle((Vector2)Get(creature, "pathDestination"), .34f, FloorHole.Mask),
                 "an investigation target inside a hole must stop at a safe destination");
 
@@ -119,7 +126,7 @@ public static class HoleVerification
             hole.transform.position = new Vector3(-4, -3.5f, .15f);
             hole.transform.localScale = new Vector3(1.5f, 3.5f, 1);
             Physics2D.SyncTransforms(); Call(creature, "Start");
-            Call(creature, "FindPath", new Vector2(-10, -4), new Vector2(0, 4));
+            Call(creature, "FindPath", new Vector2(-10, -4), new Vector2(0, 4), false);
             Require(!(bool)Get(creature, "pathFound"), "a blocked passage must not fall back to walking toward the target");
 
             File.WriteAllText("Builds/hole-checks.txt", "PASS: linked prefab, scaled/rotated sweeps, near miss, starting inside, fast bolt fall, no impact echo, pool reuse, wall-before-hole ordering, creature detours, safe target inside hole, narrow-hole edges, blocked passage, exit connectivity.\n");
@@ -129,7 +136,7 @@ public static class HoleVerification
     }
     static void AssertSafeRoute(CreatureController creature, Vector2 from, Vector2 to)
     {
-        Call(creature, "FindPath", from, to);
+        Call(creature, "FindPath", from, to, false);
         Require((bool)Get(creature, "pathFound"), "expected a connected safe route");
         var points = (List<Vector2>)Get(creature, "path");
         foreach (Vector2 point in points)

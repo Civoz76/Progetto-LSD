@@ -19,7 +19,7 @@ namespace ProjectLSD
         {
             if (instance && instance != this) { Destroy(gameObject); return; }
             instance = this;
-            DontDestroyOnLoad(gameObject);
+            // Common stays loaded additively alongside the current floor.
             bpm = targetBpm = fromBpm = normalBpm;
             music.volume = musicVolume;
             music.loop = true;

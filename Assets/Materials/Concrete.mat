@@ -21,5 +21,8 @@ Material:
     m_Floats:
     - _Kind: 1
     - _Freshness: 1
+    - _WallSenseTint: 1
     m_Colors:
     - _Color: {r: 0.39, g: 0.49, b: 0.51, a: 1}
+    - _WallSoundColor: {r: 0.83, g: 0.42, b: 0.35, a: 1}
+    - _WallScentColor: {r: 0.34, g: 0.66, b: 0.37, a: 1}

@@ -34,7 +34,7 @@ public static class InputConfiguration
             "UI/Point", "UI/Click", "UI/ScrollWheel", "UI/Navigate", "UI/Submit", "UI/Cancel" })
             if (asset.FindAction(action, true).bindings.Count == 0) throw new Exception("No bindings: " + action);
         var session = UnityEngine.Object.FindAnyObjectByType<SessionController>();
-        if (session.inputActions != asset || session.player.inputActions != asset)
+        if (!session || session.inputActions != asset)
             throw new Exception("Gameplay and session must reference the authored input asset");
         var ui = UnityEngine.Object.FindAnyObjectByType<InputSystemUIInputModule>();
         if (!ui || ui.actionsAsset != asset || !ui.point || !ui.leftClick || !ui.move || !ui.submit || !ui.cancel || !ui.scrollWheel)

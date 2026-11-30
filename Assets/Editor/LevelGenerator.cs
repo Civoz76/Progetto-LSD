@@ -107,15 +107,14 @@ public sealed class LevelGenerator : EditorWindow
                     throw new OperationCanceledException("Generation cancelled.");
                 var scene = EditorSceneManager.OpenScene(path);
                 if (!Populate(random, holes, obstacles, minimumDistance, monsters, out int route)) continue;
-                var session = Object.FindAnyObjectByType<SessionController>();
-                var info = session.gameObject.AddComponent<GeneratedFloorInfo>();
+                var context = Object.FindAnyObjectByType<LevelContext>();
+                var info = context.gameObject.AddComponent<GeneratedFloorInfo>();
                 info.monsters = monsters; info.generatorVersion = 2;
                 info.seed = seed; info.holes = holes; info.obstacles = obstacles;
                 info.minimumExitDistance = minimumDistance; info.actualRouteLength = route;
                 info.sourceScene = ProjectBuild.ScenePath;
-                // Never show the template schematic as if it were the generated layout.
-                foreach (Transform child in session.home.GetComponentsInChildren<Transform>(true))
-                    if (child.name == "Floor schematic") child.gameObject.SetActive(false);
+                context.introMessage = "Find the stairs. Keep moving. Stay alive.";
+                context.introImage = null;
                 if (!EditorSceneManager.SaveScene(scene, path)) throw new Exception("Could not save generated scene.");
                 EnsureBuildScenes(path);
                 Debug.Log("Generated " + path + ": seed " + seed + ", shortest safe route " + route + " units.");
@@ -141,12 +140,12 @@ public sealed class LevelGenerator : EditorWindow
     static bool Populate(System.Random random, int holes, int obstacles, float minimumDistance, int monsters, out int routeLength)
     {
         routeLength = 0;
-        var session = Object.FindAnyObjectByType<SessionController>();
+        var context = Object.FindAnyObjectByType<LevelContext>();
         var creature = Object.FindAnyObjectByType<CreatureController>(FindObjectsInactive.Include);
         if (!creature) throw new InvalidOperationException("The template needs a monster (it may be inactive) to copy its settings.");
         creature.gridMin = FloorLayout.GridMin;
         creature.width = FloorLayout.GridWidth; creature.height = FloorLayout.GridHeight;
-        session.exit.gameObject.SetActive(false);
+        context.exit.gameObject.SetActive(false);
         var wallSource = Object.FindObjectsByType<BoxCollider2D>().First(c => c.name.StartsWith("West divider"));
         var propSources = Object.FindObjectsByType<BoxCollider2D>().Where(c => c.transform.parent && c.transform.parent.name.StartsWith("Equipment")).OrderBy(c => c.name).ToArray();
         Transform wallParent = wallSource.transform.parent;
@@ -216,17 +215,17 @@ public sealed class LevelGenerator : EditorWindow
             int start = starts[random.Next(starts.Count)], end = exits[random.Next(exits.Count)];
             var distances = nav.Distances(start);
             if (distances[end] < minimumDistance) continue;
-            Place(session.exit, end);
+            Place(context.exit, end);
             int firstSide = random.Next(4);
             Navigation finalNav = null;
             int entranceDistance = -1;
             for (int side = 0; side < 4; side++)
             {
-                session.exit.rotation = Quaternion.Euler(0, 0, ((firstSide + side) % 4) * 90);
-                session.exit.gameObject.SetActive(true);
+                context.exit.rotation = Quaternion.Euler(0, 0, ((firstSide + side) % 4) * 90);
+                context.exit.gameObject.SetActive(true);
                 Physics2D.SyncTransforms();
-                Vector2 approach = Navigation.Position(end) + (Vector2)session.exit.up * 2;
-                Vector2 inside = session.exit.TransformPoint(new Vector3(0, .35f));
+                Vector2 approach = Navigation.Position(end) + (Vector2)context.exit.up * 2;
+                Vector2 inside = context.exit.TransformPoint(new Vector3(0, .35f));
                 var candidate = new Navigation();
                 int approachCell = candidate.Cells.FindIndex(i => Vector2.Distance(Navigation.Position(i), approach) < .01f);
                 if (approachCell < 0 || !candidate.Cells.Contains(start) || !candidate.Connected()) continue;
@@ -240,7 +239,7 @@ public sealed class LevelGenerator : EditorWindow
             if (finalNav == null) continue;
             var enemies = finalNav.Cells.Where(i => Vector2.Distance(Navigation.Position(start), Navigation.Position(i)) >= Mathf.Max(7, creature.smellRadius + 2) && Vector2.Distance(Navigation.Position(end), Navigation.Position(i)) > 3).ToList();
             if (monsters > 0 && enemies.Count == 0) continue;
-            Place(session.player.transform, start);
+            Place(context.player.transform, start);
             var spawns = new List<int>();
             for (int n = 0; n < monsters && enemies.Count > 0; n++)
             {
@@ -266,7 +265,7 @@ public sealed class LevelGenerator : EditorWindow
                 for (int i = 0; i < agent.patrol.Length; i++)
                     Place(agent.patrol[i], i == 0 ? spawns[n] : finalNav.Cells[random.Next(finalNav.Cells.Count)]);
             }
-            session.player.aimMarker.position = session.player.transform.position + Vector3.right * .52f;
+            context.player.aimMarker.position = context.player.transform.position + Vector3.right * .52f;
             routeLength = entranceDistance;
             return true;
         }
@@ -276,6 +275,8 @@ public sealed class LevelGenerator : EditorWindow
     {
         Vector2 position = Navigation.Position(cell);
         target.position = new Vector3(position.x, position.y, target.position.z);
+        if (PrefabUtility.IsPartOfPrefabInstance(target))
+            PrefabUtility.RecordPrefabInstancePropertyModifications(target);
     }
 
     // Same one-unit grid as CreatureController, with slightly more clearance (.4 vs .34).

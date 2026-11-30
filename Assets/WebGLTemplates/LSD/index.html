@@ -10,6 +10,8 @@
     body { display: grid; place-items: center; }
     #frame { position: relative; width: min(100vw, 177.7778vh); aspect-ratio: 16 / 9; }
     canvas { display: block; width: 100%; height: 100%; background: #080e12; outline: none; }
+    /* Unity draws the menu cursor. Keep it exclusive after the browser releases pointer lock or fullscreen. */
+    #unity-canvas.game-ready { cursor: none !important; }
     #loading { position: absolute; inset: 0; display: grid; place-content: center; gap: 18px; text-align: center; background: #080e12; }
     #loading b { color: #edba6a; font-size: 26px; letter-spacing: .18em; }
     progress { width: 280px; height: 4px; accent-color: #edba6a; }
@@ -25,6 +27,29 @@
   <script>
     const canvas = document.getElementById('unity-canvas');
     canvas.addEventListener('contextmenu', event => event.preventDefault());
+    function previewCursorUntilClick(instance) {
+      const send = position => instance.SendMessage('Persistent session', 'PreviewWebCursor', position);
+      const move = event => {
+        if (event.pointerType !== 'mouse') return;
+        const bounds = canvas.getBoundingClientRect();
+        const x = (event.clientX - bounds.left) / bounds.width;
+        const y = 1 - (event.clientY - bounds.top) / bounds.height;
+        send(x + ',' + y);
+      };
+      const leave = () => send('outside');
+      const click = event => {
+        if (event.pointerType !== 'mouse') return;
+        canvas.removeEventListener('pointerenter', move);
+        canvas.removeEventListener('pointermove', move);
+        canvas.removeEventListener('pointerleave', leave);
+        canvas.removeEventListener('pointerdown', click);
+        send('clicked');
+      };
+      canvas.addEventListener('pointerenter', move);
+      canvas.addEventListener('pointermove', move);
+      canvas.addEventListener('pointerleave', leave);
+      canvas.addEventListener('pointerdown', click);
+    }
     createUnityInstance(canvas, {
       dataUrl: 'Build/{{{ DATA_FILENAME }}}',
       frameworkUrl: 'Build/{{{ FRAMEWORK_FILENAME }}}',
@@ -34,6 +59,8 @@
       matchWebGLToCanvasSize: true,
       showBanner: (message, type) => { if (type === 'error') document.getElementById('error').textContent = message; }
     }, p => document.getElementById('progress').value = p).then(instance => {
+      previewCursorUntilClick(instance);
+      canvas.classList.add('game-ready');
       document.getElementById('loading').style.display = 'none'; canvas.focus();
     }).catch(error => { document.getElementById('error').textContent = String(error); });
   </script>

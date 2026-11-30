@@ -50,6 +50,8 @@ namespace ProjectLSD
         [Min(.05f)] public float throwChargeSeconds = .5f;
         [Min(.1f)] public float shortThrowRange = 3f;
         [Min(.1f)] public float fullThrowRange = 12f;
+        [SerializeField] RectTransform throwChargeTrack, throwChargeFill;
+        [SerializeField, Min(0)] float throwChargeHeight = .65f;
         bool chargingThrow;
         float chargeStarted;
         public float throwCooldown = .7f;
@@ -123,9 +125,14 @@ namespace ProjectLSD
             if (aiming)
             {
                 Cursor.lockState = gamepad ? CursorLockMode.None : CursorLockMode.Locked;
-                Cursor.visible = false;
                 skipFirstDelta = true;
             }
+        }
+        internal static void TrackMenuDevice(InputAction.CallbackContext context)
+        {
+            if (!context.performed || context.action.name == "Point" || context.control.EvaluateMagnitude() < .2f) return;
+            if (context.control.device is Gamepad) UsingGamepad = true;
+            else if (context.control.device is Mouse || context.control.device is Keyboard) UsingGamepad = false;
         }
         void DeviceChanged(InputDevice device, InputDeviceChange change)
         {
@@ -137,18 +144,19 @@ namespace ProjectLSD
         public void SetMouseAim(bool active)
         {
             if (!active) CancelSenseSelection();
+            if (aimMarker) aimMarker.gameObject.SetActive(active);
             if (aiming == active) return;
             if (!active) CancelThrow();
             aiming = active;
             skipFirstDelta = active;
             Cursor.lockState = active && !UsingGamepad ? CursorLockMode.Locked : CursorLockMode.None;
-            Cursor.visible = !active;
         }
         Vector2 movementFacing;
+        internal bool IsWalking => input.sqrMagnitude > .0001f && movementFacing.sqrMagnitude > .000001f;
+
         void UpdateFacing()
         {
-            Vector2 facing = input.sqrMagnitude > .0001f && movementFacing.sqrMagnitude > .000001f
-                ? movementFacing : Aim;
+            Vector2 facing = IsWalking ? movementFacing : Aim;
             transform.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(facing.y, facing.x) * Mathf.Rad2Deg - 90);
         }
         void UpdateAim()
@@ -257,8 +265,16 @@ namespace ProjectLSD
             }
             if (!chargingThrow) return;
             float charge = Mathf.Clamp01((Time.time - chargeStarted) / Mathf.Max(.05f, throwChargeSeconds));
-            session.ShowThrowCharge(true, charge);
-            if (!throwBolt.WasReleasedThisFrame()) return;
+            if (!throwBolt.WasReleasedThisFrame())
+            {
+                if (throwChargeTrack && throwChargeFill)
+                {
+                    throwChargeFill.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,
+                        throwChargeTrack.rect.width * charge);
+                    if (!throwChargeTrack.gameObject.activeSelf) throwChargeTrack.gameObject.SetActive(true);
+                }
+                return;
+            }
             CancelThrow();
             foreach (Bolt bolt in bolts)
             {
@@ -283,7 +299,16 @@ namespace ProjectLSD
         {
             if (!chargingThrow) return;
             chargingThrow = false;
-            if (session) session.ShowThrowCharge(false, 0);
+            if (throwChargeTrack) throwChargeTrack.gameObject.SetActive(false);
+        }
+
+        void LateUpdate()
+        {
+            if (!chargingThrow || !throwChargeTrack || !viewCamera) return;
+            Transform cameraView = viewCamera.transform;
+            throwChargeTrack.SetPositionAndRotation(
+                transform.position + cameraView.up * throwChargeHeight - cameraView.forward * .12f,
+                cameraView.rotation);
         }
         void TickLight(float dt)
         {

@@ -6,10 +6,10 @@ using UnityEngine.UI;
 
 namespace ProjectLSD
 {
-    // All UI objects are authored in LevelSelect.unity; only text and listeners change at runtime.
+    // All UI objects are authored in Common.unity; only text and listeners change at runtime.
     public sealed class LevelSelection : MonoBehaviour
     {
-        public const string MenuPath = "Assets/Scenes/LevelSelect.unity";
+        public const string MenuPath = SessionController.CommonPath;
         public Button previousButton, nextButton;
         public TMP_Text selectedLevel, description;
         public LevelCatalog catalog;

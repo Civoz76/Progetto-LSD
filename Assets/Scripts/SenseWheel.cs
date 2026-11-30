@@ -1,15 +1,27 @@
+using System;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace ProjectLSD
 {
-    // A single UI mesh on an authored scene object. Labels remain editable children.
-    public sealed class SenseWheel : MaskableGraphic
+    public sealed class SenseWheel : MonoBehaviour
     {
+        [Serializable]
+        public sealed class Sector
+        {
+            public RawImage artwork;
+            public TMP_Text label;
+            public Texture2D inactive;
+            public Texture2D[] activeFrames;
+        }
+
         public int Selected { get; private set; }
         public TMP_Text instructionLabel;
+        [SerializeField, Min(1)] float framesPerSecond = 8;
+        [SerializeField, Tooltip("Order: Light, Decibel, Scent.")] Sector[] sectors = Array.Empty<Sector>();
         Vector2 direction;
+        float animationTime;
 
         public void Open(int current)
         {
@@ -18,7 +30,7 @@ namespace ProjectLSD
             if (instructionLabel) instructionLabel.text = PlayerController.UsingGamepad
                 ? "RIGHT STICK / RELEASE TO SELECT" : "MOVE MOUSE / RELEASE TO SELECT";
             gameObject.SetActive(true);
-            SetVerticesDirty();
+            RefreshSectors();
         }
 
         public void Move(Vector2 delta)
@@ -35,32 +47,30 @@ namespace ProjectLSD
             int next = sector == 0 ? 0 : 3 - sector;
             if (next == Selected) return;
             Selected = next;
-            SetVerticesDirty();
+            RefreshSectors();
         }
 
-        protected override void OnPopulateMesh(VertexHelper mesh)
+        void RefreshSectors()
         {
-            mesh.Clear();
-            float radius = Mathf.Min(rectTransform.rect.width, rectTransform.rect.height) * .5f;
-            Vector2 center = rectTransform.rect.center;
-            for (int sector = 0; sector < 3; sector++)
+            animationTime = 0;
+            for (int i = 0; i < sectors.Length; i++)
             {
-                Color tint = sector == 0 ? new Color(.85f, .65f, .15f) :
-                    sector == 1 ? new Color(.45f, .75f, .15f) : new Color(.65f, .7f, .75f);
-                int sense = sector == 0 ? 0 : 3 - sector;
-                tint *= sense == Selected ? .85f : .22f;
-                tint.a = .97f;
-                for (int segment = 0; segment < 24; segment++)
-                {
-                    float start = (150 - sector * 120 - 2 - segment * (116f / 24)) * Mathf.Deg2Rad;
-                    float end = start - (116f / 24) * Mathf.Deg2Rad;
-                    int index = mesh.currentVertCount;
-                    mesh.AddVert(center, tint, Vector2.zero);
-                    mesh.AddVert(center + new Vector2(Mathf.Cos(start), Mathf.Sin(start)) * radius, tint, Vector2.zero);
-                    mesh.AddVert(center + new Vector2(Mathf.Cos(end), Mathf.Sin(end)) * radius, tint, Vector2.zero);
-                    mesh.AddTriangle(index, index + 1, index + 2);
-                }
+                var sector = sectors[i];
+                bool active = i == Selected;
+                sector.artwork.texture = active ? sector.activeFrames[0] : sector.inactive;
+                sector.artwork.color = active ? Color.white : new Color(.45f, .45f, .45f);
+                sector.label.alpha = active ? 1f : .65f;
             }
+        }
+
+        void Update()
+        {
+            if (Selected >= sectors.Length) return;
+            var sector = sectors[Selected];
+            // The wheel stays animated while it pauses gameplay.
+            animationTime += Time.unscaledDeltaTime;
+            int frame = Mathf.FloorToInt(animationTime * framesPerSecond) % sector.activeFrames.Length;
+            sector.artwork.texture = sector.activeFrames[frame];
         }
     }
 }

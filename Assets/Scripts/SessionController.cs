@@ -7,23 +7,66 @@ using System.Collections;
 
 namespace ProjectLSD
 {
+    [DefaultExecutionOrder(-9000)]
     public sealed class SessionController : MonoBehaviour
     {
+        public const string CommonPath = "Assets/Scenes/Common.unity";
+        public static SessionController Instance { get; private set; }
+        public LevelContext CurrentLevel { get; private set; }
+        public string CurrentLevelPath => CurrentLevel ? CurrentLevel.gameObject.scene.path : CommonPath;
+        public bool Transitioning { get; private set; }
+        public CampaignProgress Progress { get; private set; }
+        public SenseWheel senseWheel;
+        public Camera menuCamera;
         [Header("Input")]
         public InputActionAsset inputActions;
+        [SerializeField] Texture2D menuCursor;
+        [SerializeField] RawImage menuCursorImage;
+        [SerializeField, Range(.25f, 2f)] float menuCursorScale = .67f;
+        Canvas menuCursorCanvas;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        bool waitingForFirstWebClick = true;
+        Vector2? webCursorPreview;
+
+        // Called by the WebGL template while the canvas may still lack input focus.
+        public void PreviewWebCursor(string position)
+        {
+            if (position == "clicked")
+            {
+                waitingForFirstWebClick = false;
+                webCursorPreview = null;
+                return;
+            }
+
+            webCursorPreview = null;
+            if (!waitingForFirstWebClick || string.IsNullOrEmpty(position)) return;
+            int separator = position.IndexOf(',');
+            if (separator < 0) return;
+            var style = System.Globalization.NumberStyles.Float;
+            var culture = System.Globalization.CultureInfo.InvariantCulture;
+            if (float.TryParse(position.Substring(0, separator), style, culture, out float x) &&
+                float.TryParse(position.Substring(separator + 1), style, culture, out float y))
+                webCursorPreview = new Vector2(x, y);
+        }
+#endif
+        bool waitingForPauseMouse;
+        Vector2 pauseMousePosition;
         [Header("Scene references")]
         public GameObject home, hud, result;
+        [SerializeField] GameObject pauseBackdrop, gameOverBackdrop, levelClearedBackdrop;
         public LevelIntro levelIntro;
         public CameraShake cameraShake;
         public GameplayHud gameplayHud;
         public TMP_Text resultTitle, resultBody, resultButtonLabel, status, batteryLabel, hint;
         public TMP_Text timerLabel, versionLabel;
+        [SerializeField] TMP_Text homeRecordLabel;
         public LevelCatalog levelCatalog;
-        public TMP_Text[] levelLabels = new TMP_Text[0];
+        [SerializeField] TMP_Text resultLevelLabel;
         public static bool LayeredSenses { get; private set; }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetTestMode() { LayeredSenses = false; }
+        static void ResetTestMode() { LayeredSenses = false; Instance = null; }
         public Button layeredButton;
+        [SerializeField] bool allowLayeredSensesTest;
         public TMP_Text layeredLabel, controlsLabel, homeControls, homeSwitch;
         string standardHomeControls, standardHomeSwitch;
         bool promptsGamepad;
@@ -36,23 +79,24 @@ namespace ProjectLSD
             promptsGamepad = PlayerController.UsingGamepad;
             if (promptsGamepad)
             {
-                controlsLabel.text = "LS MOVE\nRS AIM\nRT/A ACTION\nR2/X ACTION\nLB/B SENSE\nL1/O SENSE\n" + (LayeredSenses ? "RB/R1 LIGHT\n" : "HOLD: WHEEL\n") + "START PAUSE";
-                homeControls.text = "Left stick moves. Right stick aims. RT / R2 or A / X uses the active sense.";
+                controlsLabel.text = "LS MOVE\nRS AIM\nLT/RT ACTION\nL2/R2 ACTION\nLB/RB SENSE\nL1/R1 SENSE\n" + (LayeredSenses ? "Y/TRIANGLE LIGHT\n" : "HOLD: WHEEL\n") + "START PAUSE";
+                homeControls.text = "Left stick moves. Right stick aims. Use LT or RT (L2 or R2) for the active sense.";
                 homeSwitch.text = LayeredSenses
-                    ? "LB / L1 or B / O changes sense. RB / R1 toggles the flashlight."
-                    : "Tap LB / L1 or B / O to cycle senses. Hold, choose with right stick, then release.";
+                    ? "LB or RB (L1 or R1) changes sense. Y / Triangle toggles the flashlight."
+                    : "Tap LB or RB (L1 or R1) to cycle senses. Hold, choose with right stick, then release.";
             }
         }
         public Button startButton, resultButton, homeButton;
-        public Image batteryFill;
-        public RectTransform throwChargeTrack, throwChargeFill;
-        public void ShowThrowCharge(bool visible, float fraction)
+        [SerializeField] bool allowGameOverRetry;
+        [SerializeField] GameObject controlsScreen;
+        [SerializeField] Button openControlsButton, closeControlsButton;
+        [SerializeField] AudioSource buttonClickAudio;
+
+        void PlayButtonClick()
         {
-            if (!throwChargeTrack || !throwChargeFill) return;
-            throwChargeTrack.gameObject.SetActive(visible);
-            throwChargeFill.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,
-                throwChargeTrack.rect.width * Mathf.Clamp01(fraction));
+            buttonClickAudio.PlayOneShot(buttonClickAudio.clip);
         }
+        public Image batteryFill;
         public PlayerController player;
         public Transform exit;
         // The open edge of the stairs is local +Y. All other edges have authored walls.
@@ -78,10 +122,10 @@ namespace ProjectLSD
         bool paused, finished, falling;
         bool won;
         string nextLevel;
-        static bool startAfterReload;
-        static string requestedLevel;
         float startTime, nextHud;
         float elapsedTime;
+        Vector2 versionAnchorMin, versionAnchorMax, versionPivot, versionPosition, versionSize;
+        float versionFontSize;
         static string FormatTime(float seconds)
         {
             int total = Mathf.FloorToInt(seconds);
@@ -89,13 +133,18 @@ namespace ProjectLSD
         }
         void Awake()
         {
+            if (menuCursorImage) menuCursorCanvas = menuCursorImage.GetComponentInParent<Canvas>();
+            Instance = this;
             if (!levelCatalog) levelCatalog = LevelCatalog.Default;
 #if UNITY_EDITOR
             if (levelCatalog) levelCatalog.RefreshPaths();
 #endif
-            if (levelCatalog)
-                foreach (var label in levelLabels)
-                    if (label) label.text = levelCatalog.Label(SceneManager.GetActiveScene().path);
+            Progress = new CampaignProgress(levelCatalog);
+            if (!homeRecordLabel)
+                foreach (var label in home.GetComponentsInChildren<TMP_Text>(true))
+                    if (label.name == "Record") { homeRecordLabel = label; break; }
+            if (homeRecordLabel) homeRecordLabel.text = string.Empty;
+            RefreshHomeRecord();
             systemActions = inputActions.FindActionMap("System", true);
             pauseAction = systemActions.FindAction("Pause", true);
             cancelAction = inputActions.FindAction("UI/Cancel", true);
@@ -104,10 +153,25 @@ namespace ProjectLSD
             home.SetActive(true); hud.SetActive(false); result.SetActive(false);
             if (versionLabel)
             {
+                var rect = versionLabel.rectTransform;
+                versionAnchorMin = rect.anchorMin; versionAnchorMax = rect.anchorMax;
+                versionPivot = rect.pivot; versionPosition = rect.anchoredPosition; versionSize = rect.sizeDelta;
+                versionFontSize = versionLabel.fontSize;
                 versionLabel.text = "NEW VERSION  " + Application.version;
                 versionLabel.gameObject.SetActive(VersionNotice.IsNew);
             }
+            if (buttonClickAudio && buttonClickAudio.clip)
+                foreach (var root in gameObject.scene.GetRootGameObjects())
+                    foreach (var button in root.GetComponentsInChildren<Button>(true))
+                        button.onClick.AddListener(PlayButtonClick);
+
             var selection = GetComponent<LevelSelection>();
+            if (controlsScreen && openControlsButton && closeControlsButton)
+            {
+                controlsScreen.SetActive(false);
+                openControlsButton.onClick.AddListener(OpenControls);
+                closeControlsButton.onClick.AddListener(CloseControls);
+            }
             if (selection) startButton.onClick.AddListener(selection.PlaySelected);
             else startButton.onClick.AddListener(Begin);
             resultButton.onClick.AddListener(ResultAction);
@@ -116,25 +180,29 @@ namespace ProjectLSD
             {
                 standardHomeControls = homeControls.text;
                 standardHomeSwitch = homeSwitch.text;
-                layeredButton.onClick.AddListener(() => { LayeredSenses = !LayeredSenses; RefreshTestMode(); });
+                layeredButton.gameObject.SetActive(allowLayeredSensesTest);
+                if (allowLayeredSensesTest)
+                    layeredButton.onClick.AddListener(() => { LayeredSenses = !LayeredSenses; RefreshTestMode(); });
                 RefreshTestMode();
             }
         }
-        void OnEnable() { systemActions.Enable(); }
-        void OnDisable() { systemActions.Disable(); }
-        void Start()
+        void OnEnable()
         {
-            if (requestedLevel == SceneManager.GetActiveScene().path)
-            {
-                requestedLevel = null; startAfterReload = false; Begin(); return;
-            }
-            if (!startAfterReload) return;
-            startAfterReload = false;
-            Begin();
+            systemActions.Enable();
+            foreach (var map in inputActions.actionMaps) map.actionTriggered += TrackMenuInput;
+        }
+        void OnDisable()
+        {
+            foreach (var map in inputActions.actionMaps) map.actionTriggered -= TrackMenuInput;
+            systemActions.Disable();
+        }
+        void TrackMenuInput(InputAction.CallbackContext context)
+        {
+            if (!player || !player.isActiveAndEnabled) PlayerController.TrackMenuDevice(context);
         }
         public void Begin()
         {
-            if (Playing) return;
+            if (Playing || Transitioning || !CurrentLevel) return;
             if (levelIntro && !levelIntro.Completed)
             {
                 if (levelIntro.Visible) return;
@@ -162,6 +230,7 @@ namespace ProjectLSD
             }
             player.PrepareSenses();
             elapsedTime = 0;
+            if (gameplayHud && gameplayHud.timer) gameplayHud.timer.text = FormatTime(0);
             if (timerLabel) timerLabel.text = "TIME  00:00.0";
             home.SetActive(false); hud.SetActive(true); Playing = true;
             player.SetMouseAim(true);
@@ -171,6 +240,12 @@ namespace ProjectLSD
         }
         void Update()
         {
+            if (Transitioning) return;
+            if (controlsScreen && controlsScreen.activeInHierarchy)
+            {
+                if (cancelAction.WasPressedThisFrame()) CloseControls();
+                return;
+            }
             if (levelIntro && levelIntro.Visible)
             {
                 if (cancelAction.WasPressedThisFrame()) Restart();
@@ -178,17 +253,22 @@ namespace ProjectLSD
             }
             if (promptsGamepad != PlayerController.UsingGamepad && layeredButton) RefreshTestMode();
             if (!Playing && PlayerController.UsingGamepad && !UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject)
-                UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(home.activeSelf ? startButton.gameObject : resultButton.gameObject);
-            if (cancelAction.WasPressedThisFrame() && (finished || (home.activeSelf && SceneManager.GetActiveScene().path != LevelSelection.MenuPath)))
+                UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(home.activeSelf
+                    ? startButton.gameObject
+                    : (resultButton.gameObject.activeSelf ? resultButton.gameObject : homeButton.gameObject));
+            if (cancelAction.WasPressedThisFrame() && (finished || (home.activeSelf && CurrentLevelPath != LevelSelection.MenuPath)))
             {
                 Restart();
                 return;
             }
-            if (!finished && !falling && !home.activeSelf && (pauseAction.WasPressedThisFrame() || (paused && cancelAction.WasPressedThisFrame())))
+            if (CurrentLevel && !finished && !falling && !home.activeSelf && (pauseAction.WasPressedThisFrame() || (paused && cancelAction.WasPressedThisFrame())))
             {
                 paused = !paused; Playing = !paused; player.SetMouseAim(Playing); Time.timeScale = paused ? 0 : 1;
+                if (paused) WaitForPauseMouse();
                 gameplayEnabledFrame = Time.frameCount;
-                result.SetActive(paused);
+                if (paused) resultButton.gameObject.SetActive(true);
+                if (paused) ShowResultPanel(pauseBackdrop);
+                else result.SetActive(false);
                 resultTitle.text = "SIGNAL PAUSED";
                 resultBody.text = "Take a breath. The floor can wait.";
                 resultButtonLabel.text = "RESUME";
@@ -211,7 +291,7 @@ namespace ProjectLSD
             if (timerLabel) timerLabel.text = "TIME\n" + FormatTime(elapsedTime);
             int percent = player.Recharging ? Mathf.FloorToInt(player.Battery * 100) : Mathf.CeilToInt(player.Battery * 100);
             batteryLabel.text = (player.Recharging ? "CHARGING\n" : "LIGHT\n") + percent + "%";
-            string actionHint = PlayerController.UsingGamepad ? "RT/R2 or A/X" : "LMB";
+            string actionHint = PlayerController.UsingGamepad ? "LT / RT" : "LMB";
             hint.text = player.BoltsRemaining == 0 ? "NO BOLTS\nWalk near a resting bolt to collect it." :
                 Time.time - startTime < 12 ? "Collect resting bolts.\nAvoid holes." :
                 player.Sense == 0 ? actionHint + "\nFLASHLIGHT\nWatch for holes." :
@@ -227,24 +307,40 @@ namespace ProjectLSD
         {
             Playing = false; player.SetMouseAim(false); finished = true;
             won = escaped;
-            nextLevel = escaped ? LevelSelection.NextLevel(SceneManager.GetActiveScene().path, levelCatalog) : null;
-            result.SetActive(true);
+            if (escaped && Progress.RecordClear(CurrentLevelPath, elapsedTime)) RefreshHomeRecord();
+            nextLevel = escaped ? LevelSelection.NextLevel(CurrentLevelPath, levelCatalog) : null;
+            resultButton.gameObject.SetActive(escaped || allowGameOverRetry);
+            ShowResultPanel(escaped ? levelClearedBackdrop : gameOverBackdrop);
             resultTitle.text = escaped ? "ONE FLOOR CLOSER." : fell ? "WATCH YOUR STEP." : "SIGNAL LOST.";
-            resultBody.text = escaped ? (levelCatalog ? levelCatalog.Label(SceneManager.GetActiveScene().path) : SceneManager.GetActiveScene().name) + " cleared. You found the service stairs.\n" +
-                (nextLevel != null ? "Continue to " + (levelCatalog ? levelCatalog.Label(nextLevel) : System.IO.Path.GetFileNameWithoutExtension(nextLevel)) + "." : "No further levels are available. Return to level selection.") :
+            resultBody.text = escaped ? (levelCatalog ? levelCatalog.Label(CurrentLevelPath) : System.IO.Path.GetFileNameWithoutExtension(CurrentLevelPath)) + " cleared. You found the service stairs.\n" +
+                (nextLevel != null ? "Continue to " + (levelCatalog ? levelCatalog.Label(nextLevel) : System.IO.Path.GetFileNameWithoutExtension(nextLevel)) + "." : "There are still many levels to go... \n\n\n\n\nTHAT'S ALL FOR NOW\nSTAY TUNED FOR THE REMAINING LEVELS!") :
                 fell ? "You fell through the floor.\nUse the flashlight or send a bolt ahead before crossing." :
                 "The creature reached you.\nTry throwing past it, then move while it investigates.";
             resultButtonLabel.text = escaped ? (nextLevel != null ? "NEXT LEVEL" : "LEVEL SELECT") : "TRY AGAIN";
             resultBody.text += "\nTIME  " + FormatTime(elapsedTime);
-            UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(resultButton.gameObject);
+            UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(
+                (escaped || allowGameOverRetry ? resultButton : homeButton).gameObject);
         }
         public void FallIntoHole(FloorHole hole)
         {
             if (!Playing) return;
             Playing = false; player.SetMouseAim(false); falling = true;
-            player.aimMarker.gameObject.SetActive(false);
             player.senses.PlayFallSound(player.transform.position, hole.fallSound);
             StartCoroutine(Fall(hole.fallDuration));
+        }
+
+        void ShowResultPanel(GameObject backdrop)
+        {
+            if (pauseBackdrop) pauseBackdrop.SetActive(backdrop == pauseBackdrop);
+            if (gameOverBackdrop) gameOverBackdrop.SetActive(backdrop == gameOverBackdrop);
+            if (levelClearedBackdrop) levelClearedBackdrop.SetActive(backdrop == levelClearedBackdrop);
+            result.SetActive(true);
+        }
+
+        void RefreshHomeRecord()
+        {
+            if (homeRecordLabel && Progress.TryGetCompletionTime(out float seconds))
+                homeRecordLabel.text = FormatTime(seconds);
         }
         IEnumerator Fall(float duration)
         {
@@ -271,25 +367,208 @@ namespace ProjectLSD
                 if (nextLevel != null) PlayLevel(nextLevel);
                 else Restart();
             }
-            else
+            else if (finished && allowGameOverRetry)
             {
-                startAfterReload = true;
-                Time.timeScale = 1;
-                SceneManager.LoadScene(SceneManager.GetActiveScene().path);
+                PlayLevel(CurrentLevelPath);
             }
         }
         public static void PlayLevel(string scenePath)
         {
-            requestedLevel = scenePath; startAfterReload = false; Time.timeScale = 1;
-            SceneManager.LoadScene(scenePath);
+            if (Instance && !Instance.Transitioning) Instance.StartCoroutine(Instance.ChangeLevel(scenePath));
         }
         public void Restart()
         {
-            requestedLevel = null; startAfterReload = false; Time.timeScale = 1;
-            SceneManager.LoadScene(Application.CanStreamedLevelBeLoaded(LevelSelection.MenuPath)
-                ? LevelSelection.MenuPath : SceneManager.GetActiveScene().path);
+            if (!Transitioning) StartCoroutine(ChangeLevel(null));
         }
-        void OnDestroy() { Time.timeScale = 1; }
+        public void EnterAuthoredLevel(LevelContext level)
+        {
+            if (CurrentLevel || Transitioning) return;
+            StartCoroutine(EnterDirect(level));
+        }
+        IEnumerator EnterDirect(LevelContext level)
+        {
+            Transitioning = true;
+            AttachLevel(level);
+            yield return null; // Awake/Start of the newly activated world run before gameplay.
+            Transitioning = false;
+            Begin();
+        }
+        void AttachLevel(LevelContext level)
+        {
+            CurrentLevel = level;
+            player = level.player; exit = level.exit; cameraShake = level.cameraShake;
+            paused = finished = falling = won = false;
+            elapsedTime = nextHud = 0;
+            nextLevel = null;
+            Time.timeScale = 1;
+            SceneManager.SetActiveScene(level.gameObject.scene);
+            level.Connect(this);
+            gameplayHud.player = player;
+            levelIntro.Configure(level);
+            if (resultLevelLabel)
+            {
+                string floorName = levelCatalog ? levelCatalog.Find(CurrentLevelPath)?.displayName : null;
+                if (string.IsNullOrWhiteSpace(floorName)) floorName = level.gameObject.scene.name;
+                resultLevelLabel.text = "PROJECT LSD  /  " + floorName.ToUpperInvariant();
+            }
+            home.SetActive(false); hud.SetActive(false); result.SetActive(false);
+            if (menuCamera) menuCamera.gameObject.SetActive(false);
+            level.ActivateWorld();
+            player.SetMouseAim(false);
+        }
+        IEnumerator ChangeLevel(string path)
+        {
+            if (!string.IsNullOrEmpty(path) && !Application.CanStreamedLevelBeLoaded(path))
+            {
+                Debug.LogError("Level is not enabled in Build Settings: " + path);
+                yield break;
+            }
+            Transitioning = true;
+            Playing = false;
+            Time.timeScale = 1;
+            if (player) player.SetMouseAim(false);
+            if (cameraShake) cameraShake.StopShake();
+            home.SetActive(false); hud.SetActive(false); result.SetActive(false);
+            levelIntro.gameObject.SetActive(false);
+            senseWheel.gameObject.SetActive(false);
+            UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);
+            var old = CurrentLevel;
+            if (old && old.player && old.player.viewCamera) old.player.viewCamera.gameObject.SetActive(false);
+            CurrentLevel = null;
+            gameplayHud.player = null;
+            player = null; exit = null; cameraShake = null;
+            SceneManager.SetActiveScene(gameObject.scene);
+            if (menuCamera) menuCamera.gameObject.SetActive(true);
+            if (old) yield return SceneManager.UnloadSceneAsync(old.gameObject.scene);
+            if (!string.IsNullOrEmpty(path))
+            {
+                yield return SceneManager.LoadSceneAsync(path, LoadSceneMode.Additive);
+                var loaded = SceneManager.GetSceneByPath(path);
+                LevelContext context = null;
+                foreach (var root in loaded.GetRootGameObjects())
+                    if (root.TryGetComponent<LevelContext>(out var candidate)) { context = candidate; break; }
+                if (context)
+                {
+                    AttachLevel(context);
+                    yield return null;
+                    Transitioning = false;
+                    Begin();
+                    yield break;
+                }
+                Debug.LogError("Missing LevelContext in " + path);
+                yield return SceneManager.UnloadSceneAsync(loaded);
+            }
+            paused = finished = falling = won = false;
+            Time.timeScale = 1;
+            home.SetActive(true);
+            if (versionLabel)
+            {
+                var rect = versionLabel.rectTransform;
+                rect.anchorMin = versionAnchorMin; rect.anchorMax = versionAnchorMax;
+                rect.pivot = versionPivot; rect.anchoredPosition = versionPosition; rect.sizeDelta = versionSize;
+                versionLabel.fontSize = versionFontSize;
+                versionLabel.text = "NEW VERSION  " + Application.version;
+                versionLabel.gameObject.SetActive(VersionNotice.IsNew);
+            }
+            UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(startButton.gameObject);
+            Transitioning = false;
+        }
+        void OpenControls()
+        {
+            home.SetActive(false);
+            controlsScreen.SetActive(true);
+            UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(closeControlsButton.gameObject);
+        }
+
+        void CloseControls()
+        {
+            controlsScreen.SetActive(false);
+            home.SetActive(true);
+            UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(openControlsButton.gameObject);
+        }
+
+        void LateUpdate()
+        {
+            if (!menuCursorImage || !menuCursor || !menuCursorCanvas) return;
+            bool inHomeMenu = home.activeInHierarchy || (controlsScreen && controlsScreen.activeInHierarchy);
+            bool inMenu = inHomeMenu || result.activeInHierarchy || (levelIntro && levelIntro.Visible);
+            // Pause can open while the browser is still releasing pointer lock.
+            if (inMenu && Cursor.lockState != CursorLockMode.None) Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = false;
+
+            if (!inMenu)
+            {
+                menuCursorImage.enabled = false;
+                return;
+            }
+
+            Vector2 mousePosition;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (inHomeMenu && waitingForFirstWebClick)
+            {
+                if (!webCursorPreview.HasValue)
+                {
+                    menuCursorImage.enabled = false;
+                    return;
+                }
+                Rect area = menuCursorCanvas.pixelRect;
+                Vector2 preview = webCursorPreview.Value;
+                mousePosition = new Vector2(area.x + preview.x * area.width, area.y + preview.y * area.height);
+            }
+            else
+#endif
+            {
+                var mouse = Mouse.current;
+                if (mouse == null || !Application.isFocused)
+                {
+                    menuCursorImage.enabled = false;
+                    return;
+                }
+                mousePosition = mouse.position.ReadValue();
+            }
+
+            if (paused && waitingForPauseMouse)
+            {
+                // Ignore the first sample after unlock, which can be a browser cursor warp.
+                if (Time.frameCount == gameplayEnabledFrame || (mousePosition - pauseMousePosition).sqrMagnitude < 1f)
+                {
+                    menuCursorImage.enabled = false;
+                    return;
+                }
+                waitingForPauseMouse = false;
+            }
+            var rect = menuCursorImage.rectTransform;
+            if (!menuCursorCanvas.pixelRect.Contains(mousePosition))
+            {
+                menuCursorImage.enabled = false;
+                return;
+            }
+            mousePosition.x = Mathf.Round(mousePosition.x);
+            mousePosition.y = Mathf.Round(mousePosition.y);
+            menuCursorImage.enabled = RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                (RectTransform)rect.parent, mousePosition, null, out var localPoint);
+            if (!menuCursorImage.enabled) return;
+
+            rect.localPosition = localPoint;
+            rect.sizeDelta = new Vector2(menuCursor.width, menuCursor.height) *
+                (menuCursorScale / menuCursorCanvas.scaleFactor);
+            menuCursorImage.texture = menuCursor;
+        }
+
+        void WaitForPauseMouse()
+        {
+            var mouse = Mouse.current;
+            waitingForPauseMouse = mouse != null;
+            if (mouse != null) pauseMousePosition = mouse.position.ReadValue();
+            if (menuCursorImage) menuCursorImage.enabled = false;
+        }
+
+        void OnDestroy()
+        {
+            if (menuCursorImage) Cursor.visible = true;
+            if (Instance == this) Instance = null;
+            Time.timeScale = 1;
+        }
         void OnApplicationFocus(bool focused)
         {
             if (!focused) PauseForInterruption("Select RESUME to return to the floor.");
@@ -297,7 +576,11 @@ namespace ProjectLSD
         public void PauseForInterruption(string message)
         {
             if (!Playing) return;
-            paused = true; Playing = false; player.SetMouseAim(false); Time.timeScale = 0; result.SetActive(true);
+            paused = true; Playing = false; player.SetMouseAim(false); Time.timeScale = 0;
+            resultButton.gameObject.SetActive(true);
+            ShowResultPanel(pauseBackdrop);
+            gameplayEnabledFrame = Time.frameCount;
+            WaitForPauseMouse();
             resultTitle.text = "SIGNAL PAUSED"; resultBody.text = message; resultButtonLabel.text = "RESUME";
             UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(resultButton.gameObject);
         }

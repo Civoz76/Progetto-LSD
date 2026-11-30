@@ -2,6 +2,9 @@ Shader "LSD/Sensory"
 {
     Properties
     {
+        [HideInInspector] _PlayerArtScale ("Player artwork scale", Vector) = (1,1,1,1)
+        [Toggle] _SightOnly ("Sight mode only", Float) = 0
+        [Enum(UnityEngine.Rendering.CompareFunction)] _DepthTest ("Depth test", Float) = 4
         _CreatureScentColor ("Creature scent tint", Color) = (1,1,1,1)
         _CreatureScentRange ("Creature scent visibility range", Float) = 11
         [HideInInspector] _SurfaceId ("Lit obstacle ID", Float) = 0
@@ -16,7 +19,10 @@ Shader "LSD/Sensory"
         _FloorScentVariant ("Floor variant - smell", 2D) = "white" {}
         _TileSize ("Floor tile size in world units", Float) = 1
         _Color ("Base color", Color) = (0.2,0.3,0.32,1)
-        _Kind ("0 floor, 1 wall, 2 player, 3 creature, 4 scent, 5 bolt, 6 exit, 7 hole, 8 player scent, 9 vial", Float) = 0
+        [ToggleUI] _WallSenseTint ("Tint walls by sense", Float) = 0
+        _WallSoundColor ("Wall color in hearing", Color) = (.83,.42,.35,1)
+        _WallScentColor ("Wall color in smell", Color) = (.34,.66,.37,1)
+        _Kind ("0 floor, 1 wall, 2 player, 3 creature, 4 scent, 5 bolt, 6 exit, 7 hole, 8 player scent, 9 vial, 10 dust", Float) = 0
         _Freshness ("Scent freshness", Range(0,1)) = 1
         _ScentSeed ("Scent particle seed", Float) = 0
         _ScentDispersion ("Scent particle dispersion", Range(0,1)) = .45
@@ -32,6 +38,7 @@ Shader "LSD/Sensory"
         Tags { "Queue"="Transparent" "RenderType"="Transparent" }
         Blend SrcAlpha OneMinusSrcAlpha
         ZWrite Off
+        ZTest [_DepthTest]
         Cull Off
         Pass
         {
@@ -44,8 +51,76 @@ Shader "LSD/Sensory"
             struct v2f { float4 vertex : SV_POSITION; float2 uv : TEXCOORD0; float2 world : TEXCOORD1; };
             float4 _Color, _Observer, _Aim, _Echoes[12], _CreatureEchoes[12];
             float _Kind, _Freshness, _Running, _Mode, _Clock, _EchoFade, _Resting, _LayeredSenses;
+            float4 _PlayerArtScale;
+            float _SightOnly;
+            float _WallSenseTint;
+            float4 _WallSoundColor, _WallScentColor;
             float _ScentSeed, _ScentDispersion, _ScentAge, _ScentSpeed;
             float4 _LastFootstep, _LastScream;
+            float4 _ScreamRipples[32], _ScreamRippleSettings;
+            int _ActiveScreamRipples;
+            float4 _DustSettings;
+
+            float DustMote(float2 cellPosition, float3 random, float drift)
+            {
+                float radius = lerp(.035, .105, random.z);
+                float margin = radius + .035 + .07;
+                float2 wobble = sin(drift * lerp(float2(2, 3), float2(9, 12), random.xy)
+                    + random.yz * 6.2831853) * .07;
+                float2 center = lerp(margin, 1 - margin, random.xy) + wobble;
+                return (1 - smoothstep(radius, radius + .035, length(cellPosition - center)))
+                    * lerp(.4, 1, random.z);
+            }
+
+            float DustMotes(float2 world)
+            {
+                float drift = _Clock * _DustSettings.z;
+                float2 grid = (world + float2(-.6, 1) * drift) * 2.4;
+                float2 cell = floor(grid);
+                float3 seed = frac(cell.xyx * float3(.1031, .1030, .0973));
+                seed += dot(seed, seed.yzx + 33.33);
+                float3 random = frac((seed.xxy + seed.yzz) * seed.zyx);
+                float occupancy = frac(random.x * 17.73 + random.y * 41.19);
+                if (occupancy < .47) return 0;
+                float2 cellPosition = frac(grid);
+                float mote = DustMote(cellPosition, random, drift);
+                if (occupancy > .75)
+                {
+                    float3 nearby = frac(random.yzx * float3(23.17, 47.31, 83.03));
+                    mote = max(mote, DustMote(cellPosition, nearby, drift));
+                }
+                return mote;
+            }
+            float ScreamParticles(float2 world)
+            {
+                float particles = 0;
+                float maxRadius = max(.1, _ScreamRippleSettings.y);
+                float expansion = max(.05, _ScreamRippleSettings.x);
+                float hold = max(0, _ScreamRippleSettings.w);
+                [loop] for (int n = 0; n < _ActiveScreamRipples; n++)
+                {
+                    float4 ripple = _ScreamRipples[n];
+                    float age = _Clock - ripple.z;
+                    float phase = saturate(age / expansion);
+                    float opacity = 1 - saturate((age - expansion - hold) / .2);
+
+                    float2 offset = world - ripple.xy;
+                    float radius = length(offset);
+                    float ring = lerp(.22, maxRadius, phase);
+                    if (abs(radius - ring) > .42) continue;
+
+                    float angle = atan2(offset.y, offset.x);
+                    float uneven = sin(angle * 5 + ripple.z) * .075 + sin(angle * 9) * .045;
+                    float trail = abs(radius - ring - uneven);
+                    float inner = abs(radius - ring + .2 - uneven * .7);
+                    float spokes = frac(angle * (32 / 6.2831853) + ripple.z * .31 + sin(angle * 7) * .25);
+                    float gaps = smoothstep(.16, .43, abs(spokes - .5));
+                    float flecks = max(1 - smoothstep(.023, .074, trail),
+                        (1 - smoothstep(.015, .048, inner)) * .45);
+                    particles = max(particles, flecks * gaps * opacity);
+                }
+                return particles * _ScreamRippleSettings.z;
+            }
             float _SurfaceId;
             float OwnSurface(float2 encoded)
             {
@@ -93,11 +168,14 @@ Shader "LSD/Sensory"
             }
             v2f vert(appdata v)
             {
+                if (_Kind == 2) v.vertex.xy *= _PlayerArtScale.xy;
                 v2f o; o.vertex = UnityObjectToClipPos(v.vertex); o.uv = v.uv;
                 o.world = mul(unity_ObjectToWorld, v.vertex).xy; return o;
             }
             fixed4 frag(v2f i) : SV_Target
             {
+                if (_SightOnly > .5 && _Running > .5 && _Mode > .5) discard;
+                if (_Kind == 10 && (_Running < .5 || _Mode > .5)) discard;
                 float2 delta = i.world - _Observer.xy;
                 float d = length(delta);
                 float2 p = i.uv * 2 - 1;
@@ -151,6 +229,9 @@ Shader "LSD/Sensory"
                 float grid = max(step(.965, frac(i.world.x)), step(.965, frac(i.world.y)));
                 float3 baseColor = _Color.rgb * (_Kind == 0 ? .6 + .4 * grid : .65 + .35 * edge);
                 if (_UseArt > .5) baseColor = artwork.rgb;
+                bool tintWall = _Kind == 1 && _UseArt < .5 && _WallSenseTint > .5;
+                if (tintWall && _Running > .5 && _Mode > 1.5)
+                    baseColor = _WallScentColor.rgb * (.65 + .35 * edge);
                 float hazardStripe = .45 + .55 * step(.45, frac((i.uv.x + i.uv.y) * 14));
                 if (_Kind == 7) baseColor = lerp(float3(.008,.011,.014), _Color.rgb * hazardStripe, edge);
                 if (_Kind == 6 && _UseArt < .5)
@@ -179,8 +260,17 @@ Shader "LSD/Sensory"
                 unblocked = max(unblocked, OwnSurface(sight.gb));
                 float proximity = (1 - smoothstep(.4, 1.25, d)) * unblocked * .38;
                 float beam = smoothstep(_Aim.z, min(1, _Aim.z + .07), dot(normalize(delta + .00001), _Aim.xy));
-                float light = beam * (1 - smoothstep(_Observer.z * .65, _Observer.z, d)) * _Observer.w * unblocked;
-                if (_Mode < .5 || _LayeredSenses > .5) light = max(light, WindowIllumination(i.world));
+                float torchLight = beam * (1 - smoothstep(_Observer.z * .65, _Observer.z, d)) * _Observer.w * unblocked;
+                float windowLight = 0;
+                if (_Mode < .5 || _LayeredSenses > .5) windowLight = WindowIllumination(i.world);
+                float light = max(torchLight, windowLight);
+                if (_Kind == 10)
+                {
+                    float dustLight = max(torchLight * _DustSettings.x, windowLight * _DustSettings.y);
+                    if (dustLight <= .01) discard;
+                    float opacity = dustLight * DustMotes(i.world) * .25;
+                    return float4(.85, .91, 1, opacity);
+                }
                 float echo = 0;
                 if (_Mode > .5 && _Mode < 1.5)
                 {
@@ -221,7 +311,9 @@ Shader "LSD/Sensory"
                     float grey = _Kind == 0 ? .1 + .18 * grid : .4 + .52 * edge;
                     if (_Kind == 3) grey = .85;
                     if (_Kind == 6) grey = .18 + .54 * step(.56, frac(i.uv.y * 6)) * step(abs(p.x), .65);
-                    color = (_UseArt > .5 ? artwork.rgb : float3(grey, grey, grey)) * (_Kind == 3 ? echo : max(proximity, echo));
+                    float3 echoColor = _UseArt > .5 ? artwork.rgb : float3(grey, grey, grey);
+                    if (tintWall) echoColor *= _WallSoundColor.rgb;
+                    color = echoColor * (_Kind == 3 ? echo : max(proximity, echo));
                     if (_Kind == 0)
                     {
                         float phase = saturate((_Clock - _LastFootstep.z) / .32);
@@ -235,6 +327,13 @@ Shader "LSD/Sensory"
                 }
                 if (_Mode > 1.5) color = baseColor * proximity * .45;
                 if (_LayeredSenses > .5) color = max(color, baseColor * max(proximity, light));
+                if (_Kind == 0 && (_Mode < .5 || _Mode > 1.5))
+                {
+                    float particles = ScreamParticles(i.world);
+                    float visibility = _Mode < .5 ? unblocked : 1 - smoothstep(8, 11, d);
+                    float3 rippleColor = _Mode < .5 ? float3(.78, .88, 1) : float3(.54, 1, .34);
+                    color = max(color, particles * visibility * rippleColor);
+                }
                 if (_Kind == 7)
                 {
                     // An empty opening, not another patch of illuminated floor.
