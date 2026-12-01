@@ -59,6 +59,7 @@ ExportedObj/
 sysinfo.txt
 
 # Builds
+/Builds/Captures/
 *.apk
 *.aab
 *.unitypackage

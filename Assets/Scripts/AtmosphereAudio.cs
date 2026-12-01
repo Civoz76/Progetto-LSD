@@ -7,6 +7,36 @@ namespace ProjectLSD
         static AtmosphereAudio instance;
         public AudioSource music, heartbeat;
         public AudioClip[] beats;
+        [Header("Game sound cues")]
+        [SerializeField] AudioSource effects;
+        [SerializeField] AudioClip flashlightClick, vialBreak, boltPickup, gameOver, victoryMusic;
+        [SerializeField] AudioClip boltFall;
+        AudioClip menuMusic;
+        public AudioClip BoltFall => boltFall;
+
+        public void PlayFlashlightClick() => PlayCue(flashlightClick, .65f);
+        public void PlayVialBreak() => PlayCue(vialBreak, .6f);
+        public void PlayBoltPickup() => PlayCue(boltPickup, .45f);
+        public void PlayGameOver() => PlayCue(gameOver, .5f);
+
+        void PlayCue(AudioClip clip, float volume)
+        {
+            if (effects && clip) effects.PlayOneShot(clip, volume);
+        }
+
+        public void PlayVictoryMusic()
+        {
+            if (!music || !victoryMusic || music.clip == victoryMusic) return;
+            music.clip = victoryMusic;
+            music.Play();
+        }
+
+        public void RestoreMenuMusic()
+        {
+            if (!music || !menuMusic || music.clip == menuMusic) return;
+            music.clip = menuMusic;
+            music.Play();
+        }
         [Range(0, 1)] public float musicVolume = .3f, heartbeatVolume = .75f;
         [Min(.01f)] public float musicFadeOutSeconds = 2, musicFadeInSeconds = 1;
         [Min(1)] public float normalBpm = 60, awareBpm = 90, chasedBpm = 120;
@@ -21,6 +51,7 @@ namespace ProjectLSD
             instance = this;
             // Common stays loaded additively alongside the current floor.
             bpm = targetBpm = fromBpm = normalBpm;
+            menuMusic = music.clip;
             music.volume = musicVolume;
             music.loop = true;
             music.Play();

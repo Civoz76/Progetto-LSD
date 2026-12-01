@@ -1,6 +1,7 @@
 # Project LSD — Floor 100
 
 A small top-down sensory stealth prototype for Game Off 2026. All player-facing text is English.
+Source code and original assets are provided under a proprietary license. Personal play and private source inspection are permitted; reuse in other projects is not. See LICENSE.
 
 ## Open and play
 

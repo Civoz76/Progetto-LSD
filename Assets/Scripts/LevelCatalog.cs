@@ -16,16 +16,19 @@ namespace ProjectLSD
             public bool enabled = true;
             public string displayName;
             public string description;
-            public string Title => string.IsNullOrWhiteSpace(description) ? displayName : displayName + " / " + description;
         }
         [Tooltip("Order controls both the selector and NEXT LEVEL.")]
         public List<Entry> levels = new List<Entry>();
         public static LevelCatalog Default => Resources.Load<LevelCatalog>("LevelCatalog");
         public Entry Find(string path) => levels.Find(e => e != null && e.scenePath == path);
-        public string Label(string path)
+        public string Label(string path, string separator = " / ")
         {
             var entry = Find(path);
-            return entry != null && !string.IsNullOrWhiteSpace(entry.displayName) ? entry.Title : System.IO.Path.GetFileNameWithoutExtension(path);
+            if (entry == null || string.IsNullOrWhiteSpace(entry.displayName))
+                return System.IO.Path.GetFileNameWithoutExtension(path);
+            return string.IsNullOrWhiteSpace(entry.description)
+                ? entry.displayName.Trim()
+                : entry.displayName.Trim() + separator + entry.description.Trim();
         }
 #if UNITY_EDITOR
         public void RefreshPaths()

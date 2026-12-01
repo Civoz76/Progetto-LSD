@@ -53,7 +53,7 @@ namespace ProjectLSD
         Vector2 pauseMousePosition;
         [Header("Scene references")]
         public GameObject home, hud, result;
-        [SerializeField] GameObject pauseBackdrop, gameOverBackdrop, levelClearedBackdrop;
+        [SerializeField] GameObject pauseBackdrop, gameOverBackdrop, levelClearedBackdrop, campaignClearedBackdrop;
         public LevelIntro levelIntro;
         public CameraShake cameraShake;
         public GameplayHud gameplayHud;
@@ -91,6 +91,7 @@ namespace ProjectLSD
         [SerializeField] GameObject controlsScreen;
         [SerializeField] Button openControlsButton, closeControlsButton;
         [SerializeField] AudioSource buttonClickAudio;
+        public AtmosphereAudio atmosphereAudio;
 
         void PlayButtonClick()
         {
@@ -229,9 +230,8 @@ namespace ProjectLSD
                 }
             }
             player.PrepareSenses();
-            elapsedTime = 0;
-            if (gameplayHud && gameplayHud.timer) gameplayHud.timer.text = FormatTime(0);
-            if (timerLabel) timerLabel.text = "TIME  00:00.0";
+            if (gameplayHud && gameplayHud.timer) gameplayHud.timer.text = FormatTime(elapsedTime);
+            if (timerLabel) timerLabel.text = "TIME  " + FormatTime(elapsedTime);
             home.SetActive(false); hud.SetActive(true); Playing = true;
             player.SetMouseAim(true);
             gameplayEnabledFrame = Time.frameCount;
@@ -277,7 +277,6 @@ namespace ProjectLSD
             }
             if (!Playing) return;
             elapsedTime += Time.deltaTime;
-            if (!Playing) return;
             if (Time.unscaledTime < nextHud) return;
             nextHud = Time.unscaledTime + .1f;
             if (gameplayHud)
@@ -307,13 +306,25 @@ namespace ProjectLSD
         {
             Playing = false; player.SetMouseAim(false); finished = true;
             won = escaped;
-            if (escaped && Progress.RecordClear(CurrentLevelPath, elapsedTime)) RefreshHomeRecord();
+            if (escaped)
+            {
+                if (Progress.RecordClear(CurrentLevelPath, elapsedTime, out float? completedTime))
+                    RefreshHomeRecord();
+                if (completedTime.HasValue)
+                {
+                    nextLevel = null;
+                    ShowCampaignEnding(FormatTime(completedTime.Value));
+                    if (atmosphereAudio) atmosphereAudio.PlayVictoryMusic();
+                    return;
+                }
+            }
             nextLevel = escaped ? LevelSelection.NextLevel(CurrentLevelPath, levelCatalog) : null;
+            if (!escaped && atmosphereAudio) atmosphereAudio.PlayGameOver();
             resultButton.gameObject.SetActive(escaped || allowGameOverRetry);
             ShowResultPanel(escaped ? levelClearedBackdrop : gameOverBackdrop);
             resultTitle.text = escaped ? "ONE FLOOR CLOSER." : fell ? "WATCH YOUR STEP." : "SIGNAL LOST.";
             resultBody.text = escaped ? (levelCatalog ? levelCatalog.Label(CurrentLevelPath) : System.IO.Path.GetFileNameWithoutExtension(CurrentLevelPath)) + " cleared. You found the service stairs.\n" +
-                (nextLevel != null ? "Continue to " + (levelCatalog ? levelCatalog.Label(nextLevel) : System.IO.Path.GetFileNameWithoutExtension(nextLevel)) + "." : "There are still many levels to go... \n\n\n\n\nTHAT'S ALL FOR NOW\nSTAY TUNED FOR THE REMAINING LEVELS!") :
+                (nextLevel != null ? "Continue to " + (levelCatalog ? levelCatalog.Label(nextLevel) : System.IO.Path.GetFileNameWithoutExtension(nextLevel)) + "." : "There are still many levels to go...\n\nTHAT'S ALL FOR NOW\nSTAY TUNED FOR THE REMAINING LEVELS!") :
                 fell ? "You fell through the floor.\nUse the flashlight or send a bolt ahead before crossing." :
                 "The creature reached you.\nTry throwing past it, then move while it investigates.";
             resultButtonLabel.text = escaped ? (nextLevel != null ? "NEXT LEVEL" : "LEVEL SELECT") : "TRY AGAIN";
@@ -329,11 +340,37 @@ namespace ProjectLSD
             StartCoroutine(Fall(hole.fallDuration));
         }
 
+        void ShowCampaignEnding(string time)
+        {
+            resultButton.gameObject.SetActive(false);
+            ShowResultPanel(campaignClearedBackdrop ? campaignClearedBackdrop : levelClearedBackdrop);
+            resultTitle.text = "THAT'S ALL FOR NOW";
+            resultBody.text = "There are still many levels to go...\n\nSTAY TUNED FOR THE REMAINING LEVELS!\n\nTOTAL TIME  " + time;
+            UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(homeButton.gameObject);
+        }
+
+#if UNITY_EDITOR
+        [ContextMenu("Preview Final Screen", true)]
+        bool CanPreviewFinalScreen() => Application.isPlaying && !Transitioning && home && home.activeInHierarchy;
+
+        [ContextMenu("Preview Final Screen")]
+        void PreviewFinalScreen()
+        {
+            if (!CanPreviewFinalScreen()) return;
+            var levels = LevelSelection.GetPlayableLevels(levelCatalog);
+            if (levels.Count > 0) RefreshResultLevelLabel(levels[levels.Count - 1]);
+            home.SetActive(false);
+            finished = true;
+            ShowCampaignEnding(Progress.TryGetCompletionTime(out float bestTime) ? FormatTime(bestTime) : "--:--.-");
+        }
+#endif
+
         void ShowResultPanel(GameObject backdrop)
         {
             if (pauseBackdrop) pauseBackdrop.SetActive(backdrop == pauseBackdrop);
             if (gameOverBackdrop) gameOverBackdrop.SetActive(backdrop == gameOverBackdrop);
             if (levelClearedBackdrop) levelClearedBackdrop.SetActive(backdrop == levelClearedBackdrop);
+            if (campaignClearedBackdrop) campaignClearedBackdrop.SetActive(backdrop == campaignClearedBackdrop);
             result.SetActive(true);
         }
 
@@ -356,6 +393,7 @@ namespace ProjectLSD
         }
         void ResultAction()
         {
+            if (Transitioning) return;
             if (paused)
             {
                 paused = false; Playing = true; player.SetMouseAim(true); Time.timeScale = 1; result.SetActive(false);
@@ -364,12 +402,12 @@ namespace ProjectLSD
             }
             else if (won)
             {
-                if (nextLevel != null) PlayLevel(nextLevel);
+                if (nextLevel != null) StartCoroutine(ChangeLevel(nextLevel, continueRun: true));
                 else Restart();
             }
             else if (finished && allowGameOverRetry)
             {
-                PlayLevel(CurrentLevelPath);
+                StartCoroutine(ChangeLevel(CurrentLevelPath, continueRun: true));
             }
         }
         public static void PlayLevel(string scenePath)
@@ -388,6 +426,7 @@ namespace ProjectLSD
         IEnumerator EnterDirect(LevelContext level)
         {
             Transitioning = true;
+            ResetRun();
             AttachLevel(level);
             yield return null; // Awake/Start of the newly activated world run before gameplay.
             Transitioning = false;
@@ -398,31 +437,41 @@ namespace ProjectLSD
             CurrentLevel = level;
             player = level.player; exit = level.exit; cameraShake = level.cameraShake;
             paused = finished = falling = won = false;
-            elapsedTime = nextHud = 0;
+            nextHud = 0;
             nextLevel = null;
             Time.timeScale = 1;
             SceneManager.SetActiveScene(level.gameObject.scene);
             level.Connect(this);
             gameplayHud.player = player;
             levelIntro.Configure(level);
-            if (resultLevelLabel)
-            {
-                string floorName = levelCatalog ? levelCatalog.Find(CurrentLevelPath)?.displayName : null;
-                if (string.IsNullOrWhiteSpace(floorName)) floorName = level.gameObject.scene.name;
-                resultLevelLabel.text = "PROJECT LSD  /  " + floorName.ToUpperInvariant();
-            }
+            RefreshResultLevelLabel(CurrentLevelPath);
             home.SetActive(false); hud.SetActive(false); result.SetActive(false);
             if (menuCamera) menuCamera.gameObject.SetActive(false);
             level.ActivateWorld();
             player.SetMouseAim(false);
         }
-        IEnumerator ChangeLevel(string path)
+        void RefreshResultLevelLabel(string scenePath)
+        {
+            if (!resultLevelLabel) return;
+            string floorName = levelCatalog ? levelCatalog.Label(scenePath, "\n") : System.IO.Path.GetFileNameWithoutExtension(scenePath);
+            resultLevelLabel.text = "PROJECT LSD  /  " + floorName.ToUpperInvariant();
+        }
+
+        void ResetRun()
+        {
+            elapsedTime = 0;
+            Progress.ResetRun();
+        }
+
+        IEnumerator ChangeLevel(string path, bool continueRun = false)
         {
             if (!string.IsNullOrEmpty(path) && !Application.CanStreamedLevelBeLoaded(path))
             {
                 Debug.LogError("Level is not enabled in Build Settings: " + path);
                 yield break;
             }
+            if (!continueRun) ResetRun();
+            if (!string.IsNullOrEmpty(path) && atmosphereAudio) atmosphereAudio.RestoreMenuMusic();
             Transitioning = true;
             Playing = false;
             Time.timeScale = 1;

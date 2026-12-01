@@ -239,12 +239,16 @@ namespace ProjectLSD
             if ((layered ? overlayFlashlight.WasPressedThisFrame() : !senseChanged && Sense == 0 && flashlight.WasPressedThisFrame()))
             {
                 if (lamp) SwitchLightOff();
-                else if (Battery > 0 && (!Recharging || Battery >= minimumRechargePercent / 100f))
+                else
                 {
-                    Recharging = false;
-                    lamp = true;
-                    litSeconds = 0;
-                    batteryAtIgnition = Battery;
+                    if (session.atmosphereAudio) session.atmosphereAudio.PlayFlashlightClick();
+                    if (Battery > 0 && (!Recharging || Battery >= minimumRechargePercent / 100f))
+                    {
+                        Recharging = false;
+                        lamp = true;
+                        litSeconds = 0;
+                        batteryAtIgnition = Battery;
+                    }
                 }
             }
             if (Sense == 2 && !senseChanged && HasVial && vialMarker && throwBolt.WasPressedThisFrame())
@@ -254,6 +258,7 @@ namespace ProjectLSD
                 Vector3 drop = transform.position;
                 vialMarker.transform.position = new Vector3(drop.x, drop.y, -.34f);
                 vialMarker.enabled = true;
+                if (session.atmosphereAudio) session.atmosphereAudio.PlayVialBreak();
             }
             input = Vector2.ClampMagnitude(move.ReadValue<Vector2>(), 1);
             UpdateAim();
@@ -321,18 +326,23 @@ namespace ProjectLSD
             {
                 litSeconds += dt;
                 Battery = Mathf.Max(0, Battery - dt / Mathf.Max(.01f, batterySeconds));
-                if (Battery <= .000001f) { Battery = 0; lamp = false; Recharging = true; }
+                if (Battery <= .000001f) SwitchLightOff();
             }
         }
         void SwitchLightOff()
         {
             if (!lamp) return;
             lamp = false;
+            if (session.atmosphereAudio) session.atmosphereAudio.PlayFlashlightClick();
             if (litSeconds <= flashWindowSeconds)
                 Battery = Mathf.Max(0, Mathf.Min(Battery, batteryAtIgnition - flashMinimumCost));
             if (Battery <= .000001f) { Battery = 0; Recharging = true; }
         }
-        internal void ReceiveCaughtBolt() { BoltsRemaining++; }
+        internal void ReceiveCaughtBolt()
+        {
+            BoltsRemaining++;
+            if (session.atmosphereAudio) session.atmosphereAudio.PlayBoltPickup();
+        }
         void FixedUpdate()
         {
             if (!session.Playing) return;
@@ -352,10 +362,10 @@ namespace ProjectLSD
                 session.Finish(true);
                 return;
             }
-            if (scentTrail) scentTrail.RecordMovement(before, moved, senses);
+            if (scentTrail) scentTrail.RecordMovement(before, moved);
             foreach (Bolt bolt in bolts)
                 if (bolt.TryCollect(moved, boltPickupRadius, walls.value | FloorHole.Mask)
-                    || bolt.TryCatchPlayerMovement(before, moved, radius)) BoltsRemaining++;
+                    || bolt.TryCatchPlayerMovement(before, moved, radius)) ReceiveCaughtBolt();
         }
     }
     public static class Motion

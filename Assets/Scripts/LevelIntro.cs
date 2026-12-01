@@ -65,7 +65,7 @@ namespace ProjectLSD
             }
             openedFrame = Time.frameCount;
             title.text = storyIndex >= 0 ? openingStory[storyIndex].title :
-                session.levelCatalog ? session.levelCatalog.Label(session.CurrentLevelPath) : System.IO.Path.GetFileNameWithoutExtension(session.CurrentLevelPath);
+                session.levelCatalog ? session.levelCatalog.Label(session.CurrentLevelPath, "\n") : System.IO.Path.GetFileNameWithoutExtension(session.CurrentLevelPath);
             body.text = storyIndex >= 0 ? openingStory[storyIndex].text : message;
             illustration.sprite = storyIndex >= 0 ? openingStory[storyIndex].image : levelImage;
             body.maxVisibleCharacters = int.MaxValue;

@@ -20,7 +20,7 @@ namespace ProjectLSD
             properties = new MaterialPropertyBlock();
             for (int i = 0; i < marks.Length; i++) { born[i] = float.NegativeInfinity; marks[i].enabled = false; }
         }
-        public void RecordMovement(Vector2 from, Vector2 to, SensoryField senses)
+        public void RecordMovement(Vector2 from, Vector2 to)
         {
             Vector2 delta = to - from;
             float distance = delta.magnitude;
@@ -33,7 +33,6 @@ namespace ProjectLSD
                 marks[cursor].transform.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg - 90);
                 marks[cursor].transform.localScale = new Vector3(footprintSize, footprintSize, 1);
                 born[cursor] = Time.time; sequence[cursor] = ++latest;
-                if (senses) senses.PlayerFootstep(point);
                 cursor = (cursor + 1) % marks.Length;
                 offset += step;
             }

@@ -241,6 +241,7 @@ MonoBehaviour:
   player: {fileID: 1513}
   visual: {fileID: 1084}
   framesPerSecond: 8
+  footstepFrames: 0200000006000000
   sightFrames:
   - {fileID: 2800000, guid: e1503dbc59f04c7b8c5d80d35ffa61e4, type: 3}
   - {fileID: 2800000, guid: 3e8cd3c96f0043ae99a3071c6c8932d0, type: 3}

@@ -8,6 +8,7 @@ namespace ProjectLSD
         [SerializeField] PlayerController player;
         [SerializeField] Renderer visual;
         [SerializeField, Min(1)] float framesPerSecond = 8;
+        [SerializeField] int[] footstepFrames = { 2, 6 };
         [SerializeField] Texture2D[] sightFrames;
         [SerializeField] Texture2D[] hearingFrames;
         [SerializeField] Texture2D[] smellFrames;
@@ -33,7 +34,19 @@ namespace ProjectLSD
 
             walkTime += Time.deltaTime;
             int frame = Mathf.FloorToInt(walkTime * framesPerSecond);
-            if (frame != displayedFrame) ApplyFrame(frame);
+            if (frame == displayedFrame) return;
+
+            int previous = displayedFrame;
+            ApplyFrame(frame);
+            int cycleLength = sightFrames.Length;
+            foreach (int contact in footstepFrames)
+            {
+                if (contact < 0 || contact >= cycleLength || frame < contact) continue;
+                int latestContact = frame - (frame - contact) % cycleLength;
+                if (latestContact <= previous) continue;
+                if (player.senses) player.senses.PlayerFootstep(player.transform.position);
+                break;
+            }
         }
 
         void ApplyFrame(int frame)

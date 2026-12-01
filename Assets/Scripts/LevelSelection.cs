@@ -65,7 +65,7 @@ namespace ProjectLSD
             previousButton.interactable = nextButton.interactable = paths.Count > 1;
             GetComponent<SessionController>().startButton.interactable = paths.Count > 0;
             selectedLevel.text = paths.Count == 0 ? "NO LEVELS AVAILABLE" :
-                catalog.Label(paths[index]);
+                catalog.Label(paths[index], "\n");
             description.text = paths.Count == 0 ? "Add an enabled scene to the level catalog." :
                 (index + 1) + " / " + paths.Count;
         }

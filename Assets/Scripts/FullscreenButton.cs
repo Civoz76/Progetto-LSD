@@ -2,6 +2,9 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+#if UNITY_WEBGL && !UNITY_EDITOR
+using System.Runtime.InteropServices;
+#endif
 
 namespace ProjectLSD
 {
@@ -9,6 +12,14 @@ namespace ProjectLSD
     {
         [SerializeField] TMP_Text label;
         bool wasFullscreen;
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [DllImport("__Internal")] static extern int ProjectLSD_IsFullscreen();
+        [DllImport("__Internal")] static extern void ProjectLSD_ToggleFullscreen();
+        static bool IsFullscreen => ProjectLSD_IsFullscreen() != 0;
+#else
+        static bool IsFullscreen => Screen.fullScreen;
+#endif
 
         protected override void OnEnable()
         {
@@ -25,16 +36,23 @@ namespace ProjectLSD
 
         void Update()
         {
-            if (wasFullscreen != Screen.fullScreen) RefreshLabel();
+            if (wasFullscreen != IsFullscreen) RefreshLabel();
         }
 
         void RefreshLabel()
         {
-            wasFullscreen = Screen.fullScreen;
+            wasFullscreen = IsFullscreen;
             if (label) label.text = wasFullscreen ? "EXIT FULLSCREEN" : "FULLSCREEN";
         }
 
-        void ToggleFullscreen() => Screen.fullScreen = !Screen.fullScreen;
+        void ToggleFullscreen()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            ProjectLSD_ToggleFullscreen();
+#else
+            Screen.fullScreen = !Screen.fullScreen;
+#endif
+        }
 
 #if UNITY_WEBGL && !UNITY_EDITOR
         public override void OnPointerDown(PointerEventData eventData)

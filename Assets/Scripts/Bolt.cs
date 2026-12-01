@@ -144,7 +144,8 @@ namespace ProjectLSD
                 transform.position = new Vector3(entry.x, entry.y, transform.position.z);
                 Falling = true; fallTime = 0; fallDuration = hole.fallDuration;
                 velocity = Vector2.zero;
-                senses.PlayFallSound(entry, hole.fallSound);
+                var boltFall = session.atmosphereAudio ? session.atmosphereAudio.BoltFall : null;
+                senses.PlayFallSound(entry, boltFall ? boltFall : hole.fallSound);
                 return; // No floor-impact pulse, bounce or lifetime pulse in a void.
             }
             if (hit.collider)
