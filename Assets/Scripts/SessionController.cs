@@ -87,9 +87,8 @@ namespace ProjectLSD
             }
         }
         public Button startButton, resultButton, homeButton;
-        [SerializeField] bool allowGameOverRetry;
         [SerializeField] GameObject controlsScreen;
-        [SerializeField] Button openControlsButton, closeControlsButton;
+        [SerializeField] Button openControlsButton, closeControlsButton, pauseControlsButton;
         [SerializeField] AudioSource buttonClickAudio;
         public AtmosphereAudio atmosphereAudio;
 
@@ -121,12 +120,14 @@ namespace ProjectLSD
         InputAction pauseAction;
         InputAction cancelAction;
         bool paused, finished, falling;
-        bool won;
+        bool won, retryAvailable;
         string nextLevel;
         float startTime, nextHud;
         float elapsedTime;
         Vector2 versionAnchorMin, versionAnchorMax, versionPivot, versionPosition, versionSize;
+        Vector4 resultBodyMargin;
         float versionFontSize;
+        string RetryCountLabel => "RETRIES LEFT  " + Progress.RetriesRemaining;
         static string FormatTime(float seconds)
         {
             int total = Mathf.FloorToInt(seconds);
@@ -152,6 +153,7 @@ namespace ProjectLSD
             Time.timeScale = 1;
             Application.targetFrameRate = 60;
             home.SetActive(true); hud.SetActive(false); result.SetActive(false);
+            resultBodyMargin = resultBody.margin;
             if (versionLabel)
             {
                 var rect = versionLabel.rectTransform;
@@ -172,6 +174,7 @@ namespace ProjectLSD
                 controlsScreen.SetActive(false);
                 openControlsButton.onClick.AddListener(OpenControls);
                 closeControlsButton.onClick.AddListener(CloseControls);
+                if (pauseControlsButton) pauseControlsButton.onClick.AddListener(OpenControls);
             }
             if (selection) startButton.onClick.AddListener(selection.PlaySelected);
             else startButton.onClick.AddListener(Begin);
@@ -252,10 +255,13 @@ namespace ProjectLSD
                 return;
             }
             if (promptsGamepad != PlayerController.UsingGamepad && layeredButton) RefreshTestMode();
-            if (!Playing && PlayerController.UsingGamepad && !UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject)
-                UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(home.activeSelf
+            var eventSystem = UnityEngine.EventSystems.EventSystem.current;
+            var selected = eventSystem.currentSelectedGameObject;
+            bool nextLevelVisible = finished && won && nextLevel != null && result.activeInHierarchy;
+            if (!Playing && (!selected || !selected.activeInHierarchy) && (PlayerController.UsingGamepad || nextLevelVisible))
+                eventSystem.SetSelectedGameObject(home.activeSelf
                     ? startButton.gameObject
-                    : (resultButton.gameObject.activeSelf ? resultButton.gameObject : homeButton.gameObject));
+                    : (resultButton.IsActive() && resultButton.IsInteractable() ? resultButton : homeButton).gameObject);
             if (cancelAction.WasPressedThisFrame() && (finished || (home.activeSelf && CurrentLevelPath != LevelSelection.MenuPath)))
             {
                 Restart();
@@ -270,7 +276,7 @@ namespace ProjectLSD
                 if (paused) ShowResultPanel(pauseBackdrop);
                 else result.SetActive(false);
                 resultTitle.text = "SIGNAL PAUSED";
-                resultBody.text = "Take a breath. The floor can wait.";
+                resultBody.text = "Take a breath. The floor can wait.\n" + RetryCountLabel;
                 resultButtonLabel.text = "RESUME";
                 if (paused) UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(resultButton.gameObject);
                 else UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);
@@ -306,6 +312,8 @@ namespace ProjectLSD
         {
             Playing = false; player.SetMouseAim(false); finished = true;
             won = escaped;
+            // Reserve the retry on death, even when it was the last one in the run.
+            retryAvailable = !escaped && Progress.TrySpendRetry();
             if (escaped)
             {
                 if (Progress.RecordClear(CurrentLevelPath, elapsedTime, out float? completedTime))
@@ -320,17 +328,22 @@ namespace ProjectLSD
             }
             nextLevel = escaped ? LevelSelection.NextLevel(CurrentLevelPath, levelCatalog) : null;
             if (!escaped && atmosphereAudio) atmosphereAudio.PlayGameOver();
-            resultButton.gameObject.SetActive(escaped || allowGameOverRetry);
+            bool canUseResultAction = escaped || retryAvailable;
+            resultButton.interactable = canUseResultAction;
+            resultButton.gameObject.SetActive(true);
             ShowResultPanel(escaped ? levelClearedBackdrop : gameOverBackdrop);
             resultTitle.text = escaped ? "ONE FLOOR CLOSER." : fell ? "WATCH YOUR STEP." : "SIGNAL LOST.";
             resultBody.text = escaped ? (levelCatalog ? levelCatalog.Label(CurrentLevelPath) : System.IO.Path.GetFileNameWithoutExtension(CurrentLevelPath)) + " cleared. You found the service stairs.\n" +
                 (nextLevel != null ? "Continue to " + (levelCatalog ? levelCatalog.Label(nextLevel) : System.IO.Path.GetFileNameWithoutExtension(nextLevel)) + "." : "There are still many levels to go...\n\nTHAT'S ALL FOR NOW\nSTAY TUNED FOR THE REMAINING LEVELS!") :
                 fell ? "You fell through the floor.\nUse the flashlight or send a bolt ahead before crossing." :
                 "The creature reached you.\nTry throwing past it, then move while it investigates.";
-            resultButtonLabel.text = escaped ? (nextLevel != null ? "NEXT LEVEL" : "LEVEL SELECT") : "TRY AGAIN";
+            // Count the retry reserved for this death alongside those still in reserve.
+            string retryLabel = retryAvailable ? $"RETRY ({Progress.RetriesRemaining + 1})" : "RETRY (0)";
+            resultButtonLabel.text = escaped ? (nextLevel != null ? "NEXT LEVEL" : "LEVEL SELECT") : retryLabel;
+            resultBody.text += "\n" + (escaped ? RetryCountLabel : retryLabel);
             resultBody.text += "\nTIME  " + FormatTime(elapsedTime);
             UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(
-                (escaped || allowGameOverRetry ? resultButton : homeButton).gameObject);
+                (canUseResultAction ? resultButton : homeButton).gameObject);
         }
         public void FallIntoHole(FloorHole hole)
         {
@@ -371,6 +384,10 @@ namespace ProjectLSD
             if (gameOverBackdrop) gameOverBackdrop.SetActive(backdrop == gameOverBackdrop);
             if (levelClearedBackdrop) levelClearedBackdrop.SetActive(backdrop == levelClearedBackdrop);
             if (campaignClearedBackdrop) campaignClearedBackdrop.SetActive(backdrop == campaignClearedBackdrop);
+            // Keep the pause message clear of the right-hand button column.
+            resultBody.margin = pauseControlsButton && backdrop == pauseBackdrop
+                ? resultBodyMargin + new Vector4(200f, 0f, 200f, 0f)
+                : resultBodyMargin;
             result.SetActive(true);
         }
 
@@ -405,7 +422,7 @@ namespace ProjectLSD
                 if (nextLevel != null) StartCoroutine(ChangeLevel(nextLevel, continueRun: true));
                 else Restart();
             }
-            else if (finished && allowGameOverRetry)
+            else if (finished && retryAvailable)
             {
                 StartCoroutine(ChangeLevel(CurrentLevelPath, continueRun: true));
             }
@@ -437,6 +454,8 @@ namespace ProjectLSD
             CurrentLevel = level;
             player = level.player; exit = level.exit; cameraShake = level.cameraShake;
             paused = finished = falling = won = false;
+            retryAvailable = false;
+            resultButton.interactable = true;
             nextHud = 0;
             nextLevel = null;
             Time.timeScale = 1;
@@ -460,6 +479,7 @@ namespace ProjectLSD
         void ResetRun()
         {
             elapsedTime = 0;
+            retryAvailable = false;
             Progress.ResetRun();
         }
 
@@ -524,7 +544,7 @@ namespace ProjectLSD
         }
         void OpenControls()
         {
-            home.SetActive(false);
+            (paused ? result : home).SetActive(false);
             controlsScreen.SetActive(true);
             UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(closeControlsButton.gameObject);
         }
@@ -532,8 +552,9 @@ namespace ProjectLSD
         void CloseControls()
         {
             controlsScreen.SetActive(false);
-            home.SetActive(true);
-            UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(openControlsButton.gameObject);
+            (paused ? result : home).SetActive(true);
+            var returnButton = paused ? pauseControlsButton : openControlsButton;
+            UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(returnButton.gameObject);
         }
 
         void LateUpdate()
@@ -630,7 +651,9 @@ namespace ProjectLSD
             ShowResultPanel(pauseBackdrop);
             gameplayEnabledFrame = Time.frameCount;
             WaitForPauseMouse();
-            resultTitle.text = "SIGNAL PAUSED"; resultBody.text = message; resultButtonLabel.text = "RESUME";
+            resultTitle.text = "SIGNAL PAUSED";
+            resultBody.text = message + "\n" + RetryCountLabel;
+            resultButtonLabel.text = "RESUME";
             UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(resultButton.gameObject);
         }
     }

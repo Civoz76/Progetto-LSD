@@ -19,6 +19,8 @@ namespace ProjectLSD
         readonly HashSet<string> clearedThisRun = new HashSet<string>();
         readonly Save save;
 
+        public int RetriesRemaining { get; private set; }
+
         public CampaignProgress(LevelCatalog catalog)
         {
             playableLevels = new HashSet<string>(LevelSelection.GetPlayableLevels(catalog));
@@ -32,15 +34,28 @@ namespace ProjectLSD
 
         }
 
-        public void ResetRun() => clearedThisRun.Clear();
+        public void ResetRun()
+        {
+            clearedThisRun.Clear();
+            RetriesRemaining = 0;
+        }
+
+        public bool TrySpendRetry()
+        {
+            if (RetriesRemaining == 0) return false;
+            RetriesRemaining--;
+            return true;
+        }
 
         public bool RecordClear(string scenePath, float seconds, out float? completedTime)
         {
             completedTime = null;
             if (!playableLevels.Contains(scenePath) || seconds < 0 || float.IsNaN(seconds) ||
-                float.IsInfinity(seconds) || !clearedThisRun.Add(scenePath) ||
-                clearedThisRun.Count != playableLevels.Count)
+                float.IsInfinity(seconds) || !clearedThisRun.Add(scenePath))
                 return false;
+
+            RetriesRemaining++;
+            if (clearedThisRun.Count != playableLevels.Count) return false;
 
             completedTime = seconds;
             if (save.totalSeconds >= 0 && seconds >= save.totalSeconds) return false;
